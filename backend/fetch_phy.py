@@ -91,9 +91,12 @@ def fetch_layer(dataset_id, variables):
         ds = ds.isel(depth=0)
     ds = ds.isel(time=slice(0, None, TIME_STEP)).load()
     # moyenne par blocs : une cellule garde sa valeur si elle contient de la mer
-    ds = ds.coarsen(
-        latitude=SPACE_STEP, longitude=SPACE_STEP, boundary="trim"
-    ).mean(skipna=True)
+    # (les valeurs vides de la terre sont ignorees automatiquement)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        ds = ds.coarsen(
+            latitude=SPACE_STEP, longitude=SPACE_STEP, boundary="trim"
+        ).mean()
 
     layer = {
         "times": [str(t)[:19] + "Z" for t in ds["time"].values],
