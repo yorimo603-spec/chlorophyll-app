@@ -4,6 +4,7 @@ Ecrit le resultat dans docs/forecast_latest.json
 import os
 import sys
 import json
+import warnings
 import datetime as dt
 
 import numpy as np
@@ -22,7 +23,8 @@ BOX = dict(
 
 HOURS = 72          # duree de la prevision
 TIME_STEP = 6       # une valeur toutes les 6 heures
-SPACE_STEP = 5      # une cellule sur 5 (pour garder un fichier leger)
+SPACE_STEP = 4      # moyenne par blocs de 4x4 cellules (garde la cote)
+FILL_COAST = 1      # nombre de cellules remplies le long de la cote
 
 now = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
 START = now.strftime("%Y-%m-%dT%H:%M:%S")
@@ -43,6 +45,26 @@ LAYERS = {
         {"hs": "VHM0", "dir": "VMDR"},
     ),
 }
+
+
+def fill_coast(a, n):
+    """Remplit les cellules vides (terre) collees a la mer avec la moyenne
+    de leurs voisines, pour que la couleur arrive jusqu'a la cote."""
+    a = np.array(a, dtype=float)
+    pad = [(0, 0)] * (a.ndim - 2) + [(1, 1), (1, 1)]
+    for _ in range(n):
+        p = np.pad(a, pad, constant_values=np.nan)
+        neigh = np.stack([
+            p[..., :-2, 1:-1],
+            p[..., 2:, 1:-1],
+            p[..., 1:-1, :-2],
+            p[..., 1:-1, 2:],
+        ])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            m = np.nanmean(neigh, axis=0)
+        a = np.where(np.isnan(a), m, a)
+    return a
 
 
 def clean(a):
@@ -67,11 +89,11 @@ def fetch_layer(dataset_id, variables):
     # s'il y a une dimension de profondeur, garder la surface
     if "depth" in ds.dims:
         ds = ds.isel(depth=0)
-    ds = ds.isel(
-        time=slice(0, None, TIME_STEP),
-        latitude=slice(0, None, SPACE_STEP),
-        longitude=slice(0, None, SPACE_STEP),
-    ).load()
+    ds = ds.isel(time=slice(0, None, TIME_STEP)).load()
+    # moyenne par blocs : une cellule garde sa valeur si elle contient de la mer
+    ds = ds.coarsen(
+        latitude=SPACE_STEP, longitude=SPACE_STEP, boundary="trim"
+    ).mean(skipna=True)
 
     layer = {
         "times": [str(t)[:19] + "Z" for t in ds["time"].values],
@@ -79,7 +101,7 @@ def fetch_layer(dataset_id, variables):
         "lons": [round(float(x), 4) for x in ds["longitude"].values],
     }
     for key, var in variables.items():
-        layer[key] = clean(ds[var].values)
+        layer[key] = clean(fill_coast(ds[var].values, FILL_COAST))
     return layer
 
 
