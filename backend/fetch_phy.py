@@ -23,8 +23,8 @@ BOX = dict(
 
 HOURS = 72          # duree de la prevision
 TIME_STEP = 6       # une valeur toutes les 6 heures
-SPACE_STEP = 4      # moyenne par blocs de 4x4 cellules (garde la cote)
-FILL_COAST = 1      # nombre de cellules remplies le long de la cote
+SPACE_STEP = 3      # moyenne par blocs de 3x3 cellules (garde la cote)
+FILL_COAST = 0      # 0 = ne pas deborder sur la terre
 
 now = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
 START = now.strftime("%Y-%m-%dT%H:%M:%S")
@@ -49,7 +49,7 @@ LAYERS = {
 
 def fill_coast(a, n):
     """Remplit les cellules vides (terre) collees a la mer avec la moyenne
-    de leurs voisines, pour que la couleur arrive jusqu'a la cote."""
+    de leurs voisines (n cellules). Avec n = 0, ne fait rien."""
     a = np.array(a, dtype=float)
     pad = [(0, 0)] * (a.ndim - 2) + [(1, 1), (1, 1)]
     for _ in range(n):
