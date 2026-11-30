@@ -1,4 +1,4 @@
-"""Previsions 72 h (temperature, courants, vagues) pour l'Algerie.
+"""Previsions 72 h (temperature, courants, vagues) pour toute la Mediterranee.
 Ecrit le resultat dans docs/forecast_latest.json
 """
 import os
@@ -12,17 +12,17 @@ import copernicusmarine as cm
 USER = os.environ.get("COPERNICUS_USERNAME")
 PASS = os.environ.get("COPERNICUS_PASSWORD")
 
-# Zone : mer au large de l'Algerie
+# Zone : toute la Mediterranee
 BOX = dict(
-    minimum_longitude=-3.0,
-    maximum_longitude=9.5,
-    minimum_latitude=34.8,
-    maximum_latitude=38.8,
+    minimum_longitude=-5.5,
+    maximum_longitude=36.0,
+    minimum_latitude=30.5,
+    maximum_latitude=45.5,
 )
 
 HOURS = 72          # duree de la prevision
-TIME_STEP = 3       # une valeur toutes les 3 heures
-SPACE_STEP = 2      # une cellule sur 2 (pour garder un fichier leger)
+TIME_STEP = 6       # une valeur toutes les 6 heures
+SPACE_STEP = 5      # une cellule sur 5 (pour garder un fichier leger)
 
 now = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
 START = now.strftime("%Y-%m-%dT%H:%M:%S")
