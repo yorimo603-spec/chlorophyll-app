@@ -5,8 +5,8 @@
   if (!(window.L && L.Map && L.Map.addInitHook)) return;
 
   var DATA_URL = 'forecast_latest.json';
-  var T0 = 14, SPAN = 12, PX = 4;
-  var STOPS = [[0, '#5b21b6'], [2, '#2563eb'], [4, '#06b6d4'], [6, '#22c55e'], [8, '#eab308'], [10, '#f97316'], [12, '#dc2626']];
+  var T0 = 15, SPAN = 8, PX = 4;
+  var STOPS = [[0, '#5b21b6'], [1, '#2563eb'], [2, '#06b6d4'], [4, '#22c55e'], [5, '#eab308'], [6, '#f97316'], [8, '#dc2626']];
   var map = null, ui = null, cv = null, ctx = null, g = null, pal = null;
   var base = 0, step = 10800000;
   var on = false, fronts = false, loading = false, raf = 0;
@@ -34,7 +34,7 @@
     p.innerHTML =
       '<div style="text-align:center;font-size:11px">حرارة سطح البحر (°م)</div>' +
       '<div style="height:8px;border-radius:4px;margin:3px 0 1px;background:' + gradientCss() + '"></div>' +
-      '<div style="display:flex;justify-content:space-between;direction:ltr;font-size:10px"><span>14</span><span>17</span><span>20</span><span>23</span><span>26</span></div>' +
+      '<div style="display:flex;justify-content:space-between;direction:ltr;font-size:10px"><span>15</span><span>17</span><span>19</span><span>21</span><span>23</span></div>' +
       '<div style="display:flex;gap:6px;align-items:center;margin:4px 0">' +
       '<input id="tSlider" type="range" min="0" max="1" step="0.05" value="0" style="flex:1;min-width:0">' +
       '<span id="tTime" style="min-width:74px;text-align:center;font-size:11px">...</span></div>' +
@@ -144,49 +144,4 @@
   }
 
   function init(m) {
-    map = m;
-    cv = document.createElement('canvas');
-    cv.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:450';
-    map.getContainer().appendChild(cv);
-    ctx = cv.getContext('2d');
-    resize();
-    ui = buildUI();
-    if (L.DomEvent) {
-      L.DomEvent.disableClickPropagation(ui.panel);
-      L.DomEvent.disableScrollPropagation(ui.panel);
-    }
-    ui.slider.oninput = function () {
-      st.f = parseFloat(ui.slider.value);
-      updateTime();
-      sched();
-    };
-    ui.front.onclick = function () {
-      fronts = !fronts;
-      ui.front.className = fronts ? 'on' : '';
-      sched();
-    };
-    map.on('movestart zoomstart', function () { if (on) ctx.clearRect(0, 0, cv.width, cv.height); });
-    map.on('moveend zoomend', function () { if (on) sched(); });
-    map.on('resize', function () { resize(); if (on) sched(); });
-    map.on('click', function (e) {
-      if (!on || !g) return;
-      var v = sst(e.latlng.lat, e.latlng.lng);
-      ui.read.innerHTML = (v !== v) ? 'لا توجد بيانات هنا (يابسة)' :
-        '🌡️ حرارة سطح البحر: <b>' + v.toFixed(1) + ' °م</b>';
-    });
-  }
-
-  window.TEMP = {
-    toggle: function () { if (on) { turnOff(); } else { turnOn(); } },
-    off: function () { if (on) turnOff(); },
-    isOn: function () { return on; }
-  };
-
-  var started = false;
-  L.Map.addInitHook(function () {
-    if (started) return;
-    started = true;
-    var m = this;
-    m.whenReady(function () { init(m); });
-  });
-})();
+    map
