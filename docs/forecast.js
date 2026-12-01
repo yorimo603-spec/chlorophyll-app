@@ -10,8 +10,21 @@
   var CUR_PX = 3;
   var COMPASS = ['شمال', 'شمال شرق', 'شرق', 'جنوب شرق', 'جنوب', 'جنوب غرب', 'غرب', 'شمال غرب'];
 
-  // قناع البحر: يمسح كل ما يقع على اليابسة (يعتمد على land.js)
-  var seaMask = null, maskOK = false;
+  // قناع البحر (يعتمد على land.js): seaArr[y*seaW+x] = 1 إذا كانت النقطة بحراً
+  var seaMask = null, seaArr = null, seaW = 0, seaH = 0;
+  var maskOK = false, drawAnyway = false;
+
+  function isSea(x, y) {
+    if (!maskOK || !seaArr) return true;
+    var xi = x | 0, yi = y | 0;
+    if (xi < 0 || yi < 0 || xi >= seaW || yi >= seaH) return false;
+    return seaArr[yi * seaW + xi] === 1;
+  }
+  function canDraw() {
+    if (maskOK) return true;
+    // إذا فشل تحميل الساحل نهائياً نرسم بدون قناع
+    return drawAnyway && !(window.LAND && LAND.ready());
+  }
 
   var CUR_STOPS = [[0, '#3b82f6'], [0.3, '#22d3ee'], [0.6, '#4ade80'], [1, '#facc15'], [1.5, '#fb923c'], [2, '#ef4444']];
   var WAV_STOPS = [[0, '#f8fafc'], [1, '#fbcfe8'], [2, '#f472b6'], [3, '#d946ef'], [4, '#a855f7']];
@@ -170,18 +183,23 @@
     var dh = b.getNorth() - s, dw = b.getEast() - w;
     for (var tries = 0; tries < 8; tries++) {
       var lat = s + Math.random() * dh, lon = w + Math.random() * dw;
-      if (this.field(f, lat, lon, this.o)) {
-        this.lat[i] = lat;
-        this.lon[i] = lon;
-        this.age[i] = Math.random() * LIFE * 0.6;
-        return;
+      if (!this.field(f, lat, lon, this.o)) continue;
+      // لا نولّد جسيماً على اليابسة
+      if (maskOK) {
+        var q = this.map.latLngToContainerPoint([lat, lon]);
+        if (!isSea(q.x, q.y)) continue;
       }
+      this.lat[i] = lat;
+      this.lon[i] = lon;
+      this.age[i] = Math.random() * LIFE * 0.6;
+      return;
     }
     this.lat[i] = lat;
     this.lon[i] = lon;
     this.age[i] = LIFE - 1;
   };
   Flow.prototype.frame = function (f, k) {
+    if (!canDraw()) return;
     var ctx = this.ctx, map = this.map, o = this.o;
     var W = this.cv.width, H = this.cv.height;
     this.bounds = map.getBounds();
@@ -198,6 +216,8 @@
       var p = map.latLngToContainerPoint([lat, lon]);
       var nx = p.x + o.dx * k, ny = p.y - o.dy * k;
       if (nx < 0 || ny < 0 || nx > W || ny > H) { this.age[i] = LIFE; continue; }
+      // الجسيم لا يدخل اليابسة أبداً
+      if (!isSea(nx, ny)) { this.age[i] = LIFE; continue; }
       ctx.strokeStyle = colorOf(this.pal, o.val);
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
@@ -208,7 +228,7 @@
       this.lon[i] = ll.lng;
       this.age[i] += k;
     }
-    // مسح كل ما يقع على اليابسة (يُبقي البحر فقط)
+    // شبكة أمان: مسح أي بقايا على اليابسة
     if (maskOK && seaMask && seaMask.width === W && seaMask.height === H) {
       ctx.globalCompositeOperation = 'destination-in';
       ctx.drawImage(seaMask, 0, 0);
@@ -358,7 +378,7 @@
       L.DomEvent.disableScrollPropagation(ui.panel);
     }
 
-    // بناء قناع البحر للمشهد الحالي (يُستدعى بعد كل تحريك أو تكبير)
+    // بناء قناع البحر للمشهد الحالي
     function buildMask() {
       if (!(window.LAND && LAND.ready())) return;
       var c = map.getContainer();
@@ -371,10 +391,31 @@
       mc.fillStyle = '#000';
       mc.fillRect(0, 0, W, H);
       LAND.clip(mc, map, W, H); // يمسح اليابسة فيبقى البحر فقط
+      var px = mc.getImageData(0, 0, W, H).data;
+      var arr = new Uint8Array(W * H);
+      for (var i = 0, n = W * H; i < n; i++) arr[i] = px[i * 4 + 3] > 127 ? 1 : 0;
       seaMask = m;
+      seaArr = arr;
+      seaW = W;
+      seaH = H;
       maskOK = true;
     }
-    if (window.LAND) LAND.load(buildMask);
+    var maskTimer = 0;
+    function scheduleMask() {
+      clearTimeout(maskTimer);
+      maskTimer = setTimeout(buildMask, 40);
+    }
+    // محاولة تحميل الساحل مع إعادة المحاولة عند فشل الشبكة
+    var tries = 0;
+    function ensureLand() {
+      if (!window.LAND) { drawAnyway = true; return; }
+      if (LAND.ready()) { buildMask(); return; }
+      LAND.load(function () { buildMask(); });
+      tries++;
+      if (tries >= 6) { drawAnyway = true; return; }
+      setTimeout(ensureLand, 4000);
+    }
+    ensureLand();
 
     function clearAll() {
       maskOK = false;
@@ -382,11 +423,12 @@
       if (wavFlow) wavFlow.clear();
     }
     map.on('movestart zoomstart move zoom', clearAll);
-    map.on('moveend zoomend', buildMask);
+    map.on('moveend zoomend', scheduleMask);
     map.on('resize', function () {
+      maskOK = false;
       if (curFlow) curFlow.resize();
       if (wavFlow) wavFlow.resize();
-      buildMask();
+      scheduleMask();
     });
 
     map.on('click', function (e) {
