@@ -88,6 +88,7 @@
       }
     }
     ctx.globalAlpha = 1;
+    if (window.LAND) LAND.clip(ctx, map, W, H); // قص اللون عند خط الساحل
   }
   function sched() {
     if (raf) return;
@@ -135,6 +136,7 @@
   function turnOn() {
     on = true;
     ui.panel.style.display = 'block';
+    if (window.LAND) LAND.load(function () { if (on) sched(); });
     if (g) { sched(); } else { load(); }
   }
   function turnOff() {
@@ -170,8 +172,12 @@
     map.on('resize', function () { resize(); if (on) sched(); });
     map.on('click', function (e) {
       if (!on || !g) return;
+      if (window.LAND && LAND.isLand(e.containerPoint.x, e.containerPoint.y)) {
+        ui.read.textContent = 'يابسة — لا توجد بيانات حرارة هنا';
+        return;
+      }
       var v = sst(e.latlng.lat, e.latlng.lng);
-      ui.read.innerHTML = (v !== v) ? 'لا توجد بيانات هنا (يابسة)' :
+      ui.read.innerHTML = (v !== v) ? 'لا توجد بيانات هنا' :
         '🌡️ حرارة سطح البحر: <b>' + v.toFixed(1) + ' °م</b>';
     });
   }
