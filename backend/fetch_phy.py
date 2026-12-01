@@ -126,4 +126,34 @@ def fetch_layer(dataset_id, variables):
 def main():
     if not USER or not PASS:
         print("ERREUR : COPERNICUS_USERNAME / COPERNICUS_PASSWORD manquants")
-        sy
+        sys.exit(1)
+
+    result = {
+        "generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "hours": HOURS,
+        "layers": {},
+    }
+    errors = []
+    for name, (dataset_id, variables) in LAYERS.items():
+        try:
+            print("Telechargement :", name, dataset_id)
+            result["layers"][name] = fetch_layer(dataset_id, variables)
+            print("OK :", name)
+        except Exception as e:  # on continue avec les autres couches
+            print("ECHEC :", name, repr(e))
+            errors.append(name)
+
+    if not result["layers"]:
+        print("Aucune couche n'a pu etre telechargee")
+        sys.exit(1)
+
+    result["failed_layers"] = errors
+    os.makedirs("docs", exist_ok=True)
+    with open("docs/forecast_latest.json", "w") as f:
+        json.dump(result, f, separators=(",", ":"))
+    size = os.path.getsize("docs/forecast_latest.json") / 1e6
+    print("Ecrit docs/forecast_latest.json (%.1f Mo)" % size)
+
+
+if __name__ == "__main__":
+    main()
