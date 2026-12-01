@@ -66,32 +66,38 @@
     return out;
   }
 
+  // رمز موضع النقطة بالنسبة للشاشة: أي جهات تقع خارجها
+  function code(x, y, W, H, M) {
+    return (x < -M ? 1 : 0) | (x > W + M ? 2 : 0) | (y < -M ? 4 : 0) | (y > H + M ? 8 : 0);
+  }
+
   function build(map, W, H) {
     var s = 256 * Math.pow(2, map.getZoom());
     var tl = map.containerPointToLatLng([0, 0]);
     var ox = mx(tl.lng) * s, oy = my(tl.lat) * s;
-    var M = 80, P = new Path2D();
+    var M = 60, P = new Path2D();
     for (var r = 0; r < rings.length; r++) {
       var R = rings[r];
       if (R.x1 * s - ox < -M || R.x0 * s - ox > W + M ||
           R.y1 * s - oy < -M || R.y0 * s - oy > H + M) continue;
       var xs = R.x, ys = R.y, n = xs.length;
-      var px = 0, py = 0, lx = 0, ly = 0, skipped = false;
-      for (var i = 0; i < n; i++) {
-        var x = xs[i] * s - ox, y = ys[i] * s - oy;
-        if (i === 0) {
-          P.moveTo(x, y); lx = x; ly = y;
+      var x = xs[0] * s - ox, y = ys[0] * s - oy;
+      var mask = code(x, y, W, H, M);
+      var px = x, py = y, lx = x, ly = y, skipped = false;
+      P.moveTo(x, y);
+      for (var i = 1; i < n; i++) {
+        x = xs[i] * s - ox; y = ys[i] * s - oy;
+        var c = code(x, y, W, H, M);
+        var m = mask & c;
+        if (m) {
+          // نقطة خارج الشاشة من نفس الجهة: نؤجلها
+          mask = m; skipped = true;
         } else {
-          var out = (x < -M && px < -M) || (x > W + M && px > W + M) ||
-                    (y < -M && py < -M) || (y > H + M && py > H + M);
-          if (out) {
-            skipped = true;
-          } else {
-            if (skipped) { P.lineTo(px, py); lx = px; ly = py; skipped = false; }
-            if (Math.abs(x - lx) >= 0.6 || Math.abs(y - ly) >= 0.6) {
-              P.lineTo(x, y); lx = x; ly = y;
-            }
+          if (skipped) { P.lineTo(px, py); lx = px; ly = py; skipped = false; }
+          if (Math.abs(x - lx) >= 0.6 || Math.abs(y - ly) >= 0.6) {
+            P.lineTo(x, y); lx = x; ly = y;
           }
+          mask = c;
         }
         px = x; py = y;
       }
