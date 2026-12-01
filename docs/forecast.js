@@ -10,6 +10,9 @@
   var CUR_PX = 3;
   var COMPASS = ['شمال', 'شمال شرق', 'شرق', 'جنوب شرق', 'جنوب', 'جنوب غرب', 'غرب', 'شمال غرب'];
 
+  // قناع البحر: يمسح كل ما يقع على اليابسة (يعتمد على land.js)
+  var seaMask = null, maskOK = false;
+
   var CUR_STOPS = [[0, '#3b82f6'], [0.3, '#22d3ee'], [0.6, '#4ade80'], [1, '#facc15'], [1.5, '#fb923c'], [2, '#ef4444']];
   var WAV_STOPS = [[0, '#f8fafc'], [1, '#fbcfe8'], [2, '#f472b6'], [3, '#d946ef'], [4, '#a855f7']];
 
@@ -205,6 +208,12 @@
       this.lon[i] = ll.lng;
       this.age[i] += k;
     }
+    // مسح كل ما يقع على اليابسة (يُبقي البحر فقط)
+    if (maskOK && seaMask && seaMask.width === W && seaMask.height === H) {
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.drawImage(seaMask, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+    }
   };
 
   function compass(deg) {
@@ -349,14 +358,35 @@
       L.DomEvent.disableScrollPropagation(ui.panel);
     }
 
+    // بناء قناع البحر للمشهد الحالي (يُستدعى بعد كل تحريك أو تكبير)
+    function buildMask() {
+      if (!(window.LAND && LAND.ready())) return;
+      var c = map.getContainer();
+      var W = c.clientWidth, H = c.clientHeight;
+      if (!W || !H) return;
+      var m = document.createElement('canvas');
+      m.width = W;
+      m.height = H;
+      var mc = m.getContext('2d');
+      mc.fillStyle = '#000';
+      mc.fillRect(0, 0, W, H);
+      LAND.clip(mc, map, W, H); // يمسح اليابسة فيبقى البحر فقط
+      seaMask = m;
+      maskOK = true;
+    }
+    if (window.LAND) LAND.load(buildMask);
+
     function clearAll() {
+      maskOK = false;
       if (curFlow) curFlow.clear();
       if (wavFlow) wavFlow.clear();
     }
     map.on('movestart zoomstart move zoom', clearAll);
+    map.on('moveend zoomend', buildMask);
     map.on('resize', function () {
       if (curFlow) curFlow.resize();
       if (wavFlow) wavFlow.resize();
+      buildMask();
     });
 
     map.on('click', function (e) {
