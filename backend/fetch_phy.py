@@ -23,8 +23,8 @@ BOX = dict(
 
 HOURS = 72          # duree de la prevision
 TIME_STEP = 6       # une valeur toutes les 6 heures
-SPACE_STEP = 3      # moyenne par blocs de 3x3 cellules (garde la cote)
-FILL_COAST = 0      # 0 = ne pas deborder sur la terre
+SPACE_STEP = 2      # moyenne par blocs de 2x2 cellules (3 = plus leger)
+FILL_COAST = 1      # 1 = remplit la bande vide pres de la cote (0 = rien)
 
 now = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
 START = now.strftime("%Y-%m-%dT%H:%M:%S")
