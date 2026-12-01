@@ -24,7 +24,10 @@ BOX = dict(
 HOURS = 72          # duree de la prevision
 TIME_STEP = 6       # une valeur toutes les 6 heures
 SPACE_STEP = 2      # moyenne par blocs de 2x2 cellules (3 = plus leger)
-FILL_COAST = 1      # 1 = remplit la bande vide pres de la cote (0 = rien)
+FILL_COAST = 1      # remplit 1 cellule fine vide pres de la cote (0 = rien)
+SEA_FRACTION = 0.5  # un bloc n'est colore que si au moins 50 % est de la mer
+                    # (0.75 = moins de debordement sur la terre,
+                    #  0.25 = moins de vide pres de la cote)
 
 now = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
 START = now.strftime("%Y-%m-%dT%H:%M:%S")
@@ -90,8 +93,19 @@ def fetch_layer(dataset_id, variables):
     if "depth" in ds.dims:
         ds = ds.isel(depth=0)
     ds = ds.isel(time=slice(0, None, TIME_STEP)).load()
-    # moyenne par blocs : une cellule garde sa valeur si elle contient de la mer
-    # (les valeurs vides de la terre sont ignorees automatiquement)
+
+    # 1) remplir la bande vide pres de la cote, sur la grille fine
+    for var in variables.values():
+        ds[var] = ds[var].copy(data=fill_coast(ds[var].values, FILL_COAST))
+
+    # 2) part de mer dans chaque bloc (calculee avant la moyenne)
+    first_var = list(variables.values())[0]
+    sea = ds[first_var].isel(time=0).notnull().astype("float32")
+    frac = sea.coarsen(
+        latitude=SPACE_STEP, longitude=SPACE_STEP, boundary="trim"
+    ).mean().values
+
+    # 3) moyenne par blocs
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         ds = ds.coarsen(
@@ -104,41 +118,12 @@ def fetch_layer(dataset_id, variables):
         "lons": [round(float(x), 4) for x in ds["longitude"].values],
     }
     for key, var in variables.items():
-        layer[key] = clean(fill_coast(ds[var].values, FILL_COAST))
+        arr = np.where(frac >= SEA_FRACTION, ds[var].values, np.nan)
+        layer[key] = clean(arr)
     return layer
 
 
 def main():
     if not USER or not PASS:
         print("ERREUR : COPERNICUS_USERNAME / COPERNICUS_PASSWORD manquants")
-        sys.exit(1)
-
-    result = {
-        "generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "hours": HOURS,
-        "layers": {},
-    }
-    errors = []
-    for name, (dataset_id, variables) in LAYERS.items():
-        try:
-            print("Telechargement :", name, dataset_id)
-            result["layers"][name] = fetch_layer(dataset_id, variables)
-            print("OK :", name)
-        except Exception as e:  # on continue avec les autres couches
-            print("ECHEC :", name, repr(e))
-            errors.append(name)
-
-    if not result["layers"]:
-        print("Aucune couche n'a pu etre telechargee")
-        sys.exit(1)
-
-    result["failed_layers"] = errors
-    os.makedirs("docs", exist_ok=True)
-    with open("docs/forecast_latest.json", "w") as f:
-        json.dump(result, f, separators=(",", ":"))
-    size = os.path.getsize("docs/forecast_latest.json") / 1e6
-    print("Ecrit docs/forecast_latest.json (%.1f Mo)" % size)
-
-
-if __name__ == "__main__":
-    main()
+        sy
