@@ -24,8 +24,8 @@ BOX = dict(
 HOURS = 72          # duree de la prevision
 TIME_STEP = 6       # une valeur toutes les 6 heures
 SPACE_STEP = 2      # moyenne par blocs de 2x2 cellules (3 = plus leger)
-FILL_COAST = 1      # remplit 1 cellule fine vide pres de la cote (0 = rien)
-SEA_FRACTION = 0.25  # un bloc n'est colore que si au moins 50 % est de la mer
+FILL_COAST = 3    # remplit 1 cellule fine vide pres de la cote (0 = rien)
+SEA_FRACTION = 0  # un bloc n'est colore que si au moins 50 % est de la mer
                     # (0.75 = moins de debordement sur la terre,
                     #  0.25 = moins de vide pres de la cote)
 
