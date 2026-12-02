@@ -3,14 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>الكلوروفيل والأعماق - الجزائر</title>
+<meta name="color-scheme" content="light only">
+<title>الكلوروفيل - البحر المتوسط</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 html,body{margin:0;height:100%;font-family:sans-serif}
 #map{height:100%}
 .box{position:absolute;z-index:1000;background:rgba(255,255,255,.92);padding:6px 10px;border-radius:10px;font-size:13px;box-shadow:0 1px 5px rgba(0,0,0,.4)}
 #legend{top:10px;left:58px;right:auto;bottom:auto;font-size:12px}
-#info{top:10px;left:auto;right:70px;bottom:auto;font-size:11px;max-width:150px}
+#info{top:90px;left:58px;right:auto;bottom:auto;font-size:11px;max-width:150px}
 #bar{height:12px;width:140px;margin:4px 0 2px;border-radius:4px}
 #nums{display:flex;justify-content:space-between;direction:ltr;font-size:11px}
 #modes{bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;width:calc(100vw - 16px);max-width:560px;box-sizing:border-box;justify-content:space-between}
@@ -37,17 +38,17 @@ body #fbody{background:rgba(255,255,255,.95);padding:6px 8px;border-radius:10px;
 <button class="soon" onclick="alert('قريباً')"><span>💨</span>الرياح</button>
 </div>
 
-<div id="info" class="box">جاري التحميل...</div>
 <div id="legend" class="box">
 <div>الكلوروفيل (ملغ/م³)</div>
 <div id="bar"></div>
-<div id="nums"><span>0.05</span><span>0.5</span><span>5</span></div>
+<div id="nums"><span>0.05</span><span>0.25</span><span>1.2+</span></div>
 </div>
+<div id="info" class="box">جاري التحميل...</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="forecast.js?v=2"></script>
+<script src="forecast.js?v=4"></script>
 <script src="land.js?v=1"></script>
 <script src="temp.js?v=3"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 <script>
 (function(){
 var mh=document.getElementById('mChl'),mc=document.getElementById('mCur'),mw=document.getElementById('mWav'),mt=document.getElementById('mTemp');
