@@ -1,18 +1,23 @@
 /* forecast.js
-   طبقتان متحركتان فوق الخريطة: التيارات والأمواج (توقعات 72 ساعة).
+   تيارات وأمواج متحركة بأسلوب Windy (توقعات 72 ساعة).
    يقرأ forecast_latest.json ولا يعدّل أي ملف آخر في الموقع. */
 (function () {
   'use strict';
 
   var DATA_URL = 'forecast_latest.json';
   var KN = 1.943844;
-  var LIFE = 80;
-  var CUR_PX = 3;
+  var CELL = 10;        // حجم خلية شبكة السرعات (بكسل)
+  var TL = 24;          // طول سجل الأثر (إطارات)
+  var STRIDE = 3;       // كل كم إطار نضع رأس خط في الأثر
+  var OV_ALPHA = 125;   // شفافية تلوين الخلفية (0 = بدون، 255 = كامل)
+  var ALPHAS = [0.95, 0.65, 0.38, 0.16];
+  var DPR = Math.min(window.devicePixelRatio || 1, 2);
   var COMPASS = ['شمال', 'شمال شرق', 'شرق', 'جنوب شرق', 'جنوب', 'جنوب غرب', 'غرب', 'شمال غرب'];
 
-  // قناع البحر (يعتمد على land.js): seaArr[y*seaW+x] = 1 إذا كانت النقطة بحراً
+  // ===== قناع البحر (يعتمد على land.js) =====
   var seaMask = null, seaArr = null, seaW = 0, seaH = 0;
   var maskOK = false, drawAnyway = false;
+  var VIEW = null, viewVer = 0;
 
   function isSea(x, y) {
     if (!maskOK || !seaArr) return true;
@@ -22,18 +27,18 @@
   }
   function canDraw() {
     if (maskOK) return true;
-    // إذا فشل تحميل الساحل نهائياً نرسم بدون قناع
     return drawAnyway && !(window.LAND && LAND.ready());
   }
 
+  // ===== الألوان =====
   var CUR_STOPS = [[0, '#3b82f6'], [0.3, '#22d3ee'], [0.6, '#4ade80'], [1, '#facc15'], [1.5, '#fb923c'], [2, '#ef4444']];
-  var WAV_STOPS = [[0, '#f8fafc'], [1, '#fbcfe8'], [2, '#f472b6'], [3, '#d946ef'], [4, '#a855f7']];
+  var WAV_STOPS = [[0, '#4f46e5'], [0.5, '#2563eb'], [1, '#06b6d4'], [2, '#22c55e'], [3, '#eab308'], [4, '#ef4444']];
 
   function hex2rgb(h) {
     return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)];
   }
   function makePal(stops) {
-    var max = stops[stops.length - 1][0], lut = [];
+    var max = stops[stops.length - 1][0], lut = [], rgb = [];
     for (var i = 0; i < 256; i++) {
       var v = i / 255 * max, k = 1;
       while (k < stops.length - 1 && v > stops[k][0]) k++;
@@ -42,11 +47,13 @@
       if (t < 0) t = 0;
       if (t > 1) t = 1;
       var ca = hex2rgb(a[1]), cb = hex2rgb(b[1]);
-      lut.push('rgb(' + Math.round(ca[0] + (cb[0] - ca[0]) * t) + ',' +
-        Math.round(ca[1] + (cb[1] - ca[1]) * t) + ',' +
-        Math.round(ca[2] + (cb[2] - ca[2]) * t) + ')');
+      var r = Math.round(ca[0] + (cb[0] - ca[0]) * t);
+      var g = Math.round(ca[1] + (cb[1] - ca[1]) * t);
+      var bl2 = Math.round(ca[2] + (cb[2] - ca[2]) * t);
+      lut.push('rgb(' + r + ',' + g + ',' + bl2 + ')');
+      rgb.push([r, g, bl2]);
     }
-    return { lut: lut, max: max, stops: stops };
+    return { lut: lut, rgb: rgb, max: max, stops: stops };
   }
   function colorOf(pal, v) {
     var i = Math.round(v / pal.max * 255);
@@ -57,6 +64,7 @@
   var CUR_PAL = makePal(CUR_STOPS);
   var WAV_PAL = makePal(WAV_STOPS);
 
+  // ===== الشبكات =====
   function makeGrid(layer) {
     var lats = layer.lats, lons = layer.lons;
     var H = lats.length, W = lons.length;
@@ -119,123 +127,370 @@
     return v0 * (1 - w) + bl(g, arr, t1, y0, x0, fx, fy) * w;
   }
 
-  function curField(g, off) {
-    return function (f, lat, lon, o) {
-      var ff = f - off;
-      var u = sample(g, g.u, ff, lat, lon), v = sample(g, g.v, ff, lat, lon);
-      if (u !== u || v !== v) return false;
-      o.dx = u * CUR_PX;
-      o.dy = v * CUR_PX;
-      o.val = Math.sqrt(u * u + v * v) * KN;
-      return true;
-    };
-  }
-  function wavField(g, off) {
-    return function (f, lat, lon, o) {
-      var ff = f - off;
-      var u = sample(g, g.wu, ff, lat, lon), v = sample(g, g.wv, ff, lat, lon);
-      var h = sample(g, g.hs, ff, lat, lon);
-      if (u !== u || v !== v || h !== h) return false;
-      var m = Math.sqrt(u * u + v * v);
-      if (m < 1e-6) return false;
-      var px = 0.7 + 0.55 * h;
-      o.dx = u / m * px;
-      o.dy = v / m * px;
-      o.val = h;
-      return true;
-    };
+  // تنعيم خفيف للشبكة (يتجاهل الخلايا الفارغة)
+  function smoothArr(g, src) {
+    var H = g.H, W = g.W, T = g.T, out = new Float32Array(src.length);
+    for (var t = 0; t < T; t++) {
+      var tb = t * H * W;
+      for (var y = 0; y < H; y++) {
+        for (var x = 0; x < W; x++) {
+          var i = tb + y * W + x, c = src[i];
+          if (c !== c) { out[i] = NaN; continue; }
+          var sum = c * 4, wt = 4, a;
+          if (x > 0) { a = src[i - 1]; if (a === a) { sum += a * 2; wt += 2; } }
+          if (x < W - 1) { a = src[i + 1]; if (a === a) { sum += a * 2; wt += 2; } }
+          if (y > 0) { a = src[i - W]; if (a === a) { sum += a * 2; wt += 2; } }
+          if (y < H - 1) { a = src[i + W]; if (a === a) { sum += a * 2; wt += 2; } }
+          out[i] = sum / wt;
+        }
+      }
+    }
+    return out;
   }
 
-  function Flow(map, field, pal, count, lineW, fade, z) {
+  // استيفاء مكاني يتجاهل الخلايا الفارغة، ثم استيفاء زمني
+  function spat(g, arr, t, y0, fy, x0, fx) {
+    var W = g.W, base = (t * g.H + y0) * W + x0;
+    var a = arr[base], b = arr[base + 1], c = arr[base + W], d = arr[base + W + 1];
+    var w0 = (1 - fx) * (1 - fy), w1 = fx * (1 - fy), w2 = (1 - fx) * fy, w3 = fx * fy;
+    var s = 0, ws = 0;
+    if (a === a) { s += a * w0; ws += w0; }
+    if (b === b) { s += b * w1; ws += w1; }
+    if (c === c) { s += c * w2; ws += w2; }
+    if (d === d) { s += d * w3; ws += w3; }
+    return ws < 0.4 ? NaN : s / ws;
+  }
+  function tm(g, arr, t0, t1, w, y0, fy, x0, fx) {
+    var a = spat(g, arr, t0, y0, fy, x0, fx);
+    if (w <= 0 || t1 === t0) return a;
+    var b = spat(g, arr, t1, y0, fy, x0, fx);
+    if (a !== a) return b;
+    if (b !== b) return a;
+    return a * (1 - w) + b * w;
+  }
+
+  // ===== هندسة المشهد (بكسل <-> إحداثيات) =====
+  function mercY(lat) {
+    var s = Math.sin(lat * Math.PI / 180);
+    s = Math.max(-0.9999, Math.min(0.9999, s));
+    return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+  }
+  function makeView(map, W, H) {
+    var z = map.getZoom(), s = 256 * Math.pow(2, z);
+    var tl = map.containerPointToLatLng([0, 0]);
+    var zf = Math.pow(2, (z - 7) * 0.4);
+    if (zf < 0.7) zf = 0.7;
+    if (zf > 2) zf = 2;
+    return {
+      W: W, H: H, s: s, zf: zf,
+      ox: (tl.lng + 180) / 360 * s, oy: mercY(tl.lat) * s,
+      gw: Math.ceil(W / CELL) + 2, gh: Math.ceil(H / CELL) + 2,
+      ver: ++viewVer
+    };
+  }
+  function pxLon(v, x) { return (v.ox + x) / v.s * 360 - 180; }
+  function pxLat(v, y) {
+    var n = Math.PI - 2 * Math.PI * (v.oy + y) / v.s;
+    return Math.atan(Math.sinh(n)) * 180 / Math.PI;
+  }
+
+  function mkCanvas(container, z) {
+    var c = document.createElement('canvas');
+    c.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:' + z;
+    container.appendChild(c);
+    return c;
+  }
+
+  // ===== الجسيمات المتحركة =====
+  function Flow(map, kind, g, off, pal, dens, lineW, z) {
     this.map = map;
-    this.field = field;
+    this.kind = kind;
+    this.g = g;
+    this.off = off;
     this.pal = pal;
-    this.n = count;
+    this.dens = dens;
     this.lw = lineW;
-    this.fade = fade;
     this.on = false;
-    this.o = { dx: 0, dy: 0, val: 0 };
-    this.lat = new Float32Array(count);
-    this.lon = new Float32Array(count);
-    this.age = new Float32Array(count);
-    this.bounds = null;
-    var cv = document.createElement('canvas');
-    cv.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:' + z;
-    map.getContainer().appendChild(cv);
-    this.cv = cv;
-    this.ctx = cv.getContext('2d');
+    this.n = 0;
+    this.o = { vx: 0, vy: 0 };
+    this.geoVer = -1;
+    this.lastF = -99;
+    this.ovF = -99;
+    this.ovDirty = true;
+    this.stagger = true;
+    var c = map.getContainer();
+    this.ov = mkCanvas(c, z - 2);
+    this.ox = this.ov.getContext('2d');
+    this.cv = mkCanvas(c, z);
+    this.ctx = this.cv.getContext('2d');
+    this.small = document.createElement('canvas');
+    this.sx = this.small.getContext('2d');
     this.resize();
   }
   Flow.prototype.resize = function () {
-    var c = this.map.getContainer();
-    this.cv.width = c.clientWidth;
-    this.cv.height = c.clientHeight;
+    var c = this.map.getContainer(), W = c.clientWidth, H = c.clientHeight;
+    this.cv.width = Math.round(W * DPR);
+    this.cv.height = Math.round(H * DPR);
+    this.cv.style.width = W + 'px';
+    this.cv.style.height = H + 'px';
+    this.ov.width = W;
+    this.ov.height = H;
+    this.ov.style.width = W + 'px';
+    this.ov.style.height = H + 'px';
+    this.geoVer = -1;
   };
   Flow.prototype.clear = function () {
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.ctx.clearRect(0, 0, this.cv.width, this.cv.height);
+    this.ox.setTransform(1, 0, 0, 1, 0, 0);
+    this.ox.clearRect(0, 0, this.ov.width, this.ov.height);
   };
   Flow.prototype.reset = function () {
     this.clear();
-    for (var i = 0; i < this.n; i++) this.age[i] = LIFE;
+    this.geoVer = -1;
+    this.ovDirty = true;
   };
-  Flow.prototype.spawn = function (i, f) {
-    var b = this.bounds, s = b.getSouth(), w = b.getWest();
-    var dh = b.getNorth() - s, dw = b.getEast() - w;
-    for (var tries = 0; tries < 8; tries++) {
-      var lat = s + Math.random() * dh, lon = w + Math.random() * dw;
-      if (!this.field(f, lat, lon, this.o)) continue;
-      // لا نولّد جسيماً على اليابسة
-      if (maskOK) {
-        var q = this.map.latLngToContainerPoint([lat, lon]);
-        if (!isSea(q.x, q.y)) continue;
+  Flow.prototype.alloc = function () {
+    var n = Math.round(Math.max(500, Math.min(2000, VIEW.W * VIEW.H / this.dens)));
+    this.n = n;
+    this.px = new Float32Array(n);
+    this.py = new Float32Array(n);
+    this.age = new Float32Array(n);
+    this.max = new Float32Array(n);
+    this.cnt = new Uint8Array(n);
+    this.hd = new Uint8Array(n);
+    this.tx = new Float32Array(n * TL);
+    this.ty = new Float32Array(n * TL);
+    for (var i = 0; i < n; i++) { this.max[i] = 1; this.age[i] = 1; }
+    this.stagger = true;
+  };
+  Flow.prototype.buildGeo = function () {
+    var v = VIEW, g = this.g, gw = v.gw, gh = v.gh, i, j;
+    this.cx0 = new Int16Array(gw);
+    this.cfx = new Float32Array(gw);
+    this.ry0 = new Int16Array(gh);
+    this.rfy = new Float32Array(gh);
+    for (i = 0; i < gw; i++) {
+      var x = (pxLon(v, i * CELL) - g.lon0) / g.dlon;
+      if (!(x >= 0 && x <= g.W - 1)) { this.cx0[i] = -1; }
+      else { var x0 = Math.min(Math.floor(x), g.W - 2); this.cx0[i] = x0; this.cfx[i] = x - x0; }
+    }
+    for (j = 0; j < gh; j++) {
+      var y = (pxLat(v, j * CELL) - g.lat0) / g.dlat;
+      if (!(y >= 0 && y <= g.H - 1)) { this.ry0[j] = -1; }
+      else { var y0 = Math.min(Math.floor(y), g.H - 2); this.ry0[j] = y0; this.rfy[j] = y - y0; }
+    }
+    this.vx = new Float32Array(gw * gh);
+    this.vy = new Float32Array(gw * gh);
+    this.small.width = gw;
+    this.small.height = gh;
+    this.img = this.sx.createImageData(gw, gh);
+    this.geoVer = v.ver;
+    this.alloc();
+  };
+  Flow.prototype.buildRaster = function (f) {
+    var v = VIEW, g = this.g, gw = v.gw, gh = v.gh, T = g.T;
+    var ff = f - this.off;
+    if (ff < 0) ff = 0;
+    if (ff > T - 1) ff = T - 1;
+    var t0 = Math.min(Math.floor(ff), T - 2);
+    if (t0 < 0) t0 = 0;
+    var t1 = Math.min(t0 + 1, T - 1), w = ff - t0;
+    var isCur = (this.kind === 'cur'), zf = v.zf, pal = this.pal;
+    var dt = this.img.data, vxA = this.vx, vyA = this.vy;
+    for (var j = 0; j < gh; j++) {
+      var y0 = this.ry0[j], fy = this.rfy[j];
+      for (var i = 0; i < gw; i++) {
+        var idx = j * gw + i, p = idx * 4, x0 = this.cx0[i];
+        var ok = false;
+        if (y0 >= 0 && x0 >= 0) {
+          var fx = this.cfx[i];
+          if (isCur) {
+            var u = tm(g, g.u, t0, t1, w, y0, fy, x0, fx);
+            var vv = tm(g, g.v, t0, t1, w, y0, fy, x0, fx);
+            if (u === u && vv === vv) {
+              var s = Math.sqrt(u * u + vv * vv);
+              if (s > 0.004) {
+                var px = 0.4 + 2.0 * s;
+                if (px > 3.2) px = 3.2;
+                px *= zf;
+                vxA[idx] = u / s * px;
+                vyA[idx] = -vv / s * px;
+                this.setColor(dt, p, pal, s * KN);
+                ok = true;
+              }
+            }
+          } else {
+            var h = tm(g, g.hs, t0, t1, w, y0, fy, x0, fx);
+            var wu = tm(g, g.wu, t0, t1, w, y0, fy, x0, fx);
+            var wv = tm(g, g.wv, t0, t1, w, y0, fy, x0, fx);
+            if (h === h && wu === wu && wv === wv) {
+              var m = Math.sqrt(wu * wu + wv * wv);
+              if (m > 1e-4) {
+                var pw = 0.55 + 0.5 * h;
+                if (pw > 3) pw = 3;
+                pw *= zf;
+                vxA[idx] = wu / m * pw;
+                vyA[idx] = -wv / m * pw;
+                this.setColor(dt, p, pal, h);
+                ok = true;
+              }
+            }
+          }
+        }
+        if (!ok) {
+          vxA[idx] = NaN;
+          vyA[idx] = NaN;
+          dt[p + 3] = 0;
+        }
       }
-      this.lat[i] = lat;
-      this.lon[i] = lon;
-      this.age[i] = Math.random() * LIFE * 0.6;
+    }
+  };
+  Flow.prototype.setColor = function (dt, p, pal, val) {
+    var ci = Math.round(val / pal.max * 255);
+    if (ci < 0) ci = 0;
+    if (ci > 255) ci = 255;
+    var c = pal.rgb[ci];
+    dt[p] = c[0];
+    dt[p + 1] = c[1];
+    dt[p + 2] = c[2];
+    dt[p + 3] = OV_ALPHA;
+  };
+  Flow.prototype.drawOverlay = function () {
+    var v = VIEW, o = this.ox;
+    this.sx.putImageData(this.img, 0, 0);
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.clearRect(0, 0, this.ov.width, this.ov.height);
+    o.imageSmoothingEnabled = true;
+    o.drawImage(this.small, -CELL / 2, -CELL / 2, v.gw * CELL, v.gh * CELL);
+    if (maskOK && seaMask) {
+      o.globalCompositeOperation = 'destination-in';
+      o.drawImage(seaMask, 0, 0, v.W, v.H);
+      o.globalCompositeOperation = 'source-over';
+    }
+    this.ovDirty = false;
+  };
+  // سرعة الجسيم عند نقطة (بكسل/إطار)
+  Flow.prototype.vel = function (x, y, o) {
+    var v = VIEW, gw = v.gw, gh = v.gh;
+    var gx = x / CELL, gy = y / CELL;
+    var i0 = gx | 0, j0 = gy | 0;
+    if (i0 >= gw - 1) i0 = gw - 2;
+    if (j0 >= gh - 1) j0 = gh - 2;
+    var fx = gx - i0, fy = gy - j0, b = j0 * gw + i0;
+    var vx = this.vx, vy = this.vy;
+    var w0 = (1 - fx) * (1 - fy), w1 = fx * (1 - fy), w2 = (1 - fx) * fy, w3 = fx * fy;
+    var sx = 0, sy = 0, ws = 0, a;
+    a = vx[b]; if (a === a) { sx += a * w0; sy += vy[b] * w0; ws += w0; }
+    a = vx[b + 1]; if (a === a) { sx += a * w1; sy += vy[b + 1] * w1; ws += w1; }
+    a = vx[b + gw]; if (a === a) { sx += a * w2; sy += vy[b + gw] * w2; ws += w2; }
+    a = vx[b + gw + 1]; if (a === a) { sx += a * w3; sy += vy[b + gw + 1] * w3; ws += w3; }
+    if (ws < 0.5) return false;
+    o.vx = sx / ws;
+    o.vy = sy / ws;
+    return true;
+  };
+  Flow.prototype.spawn = function (i) {
+    var v = VIEW, o = this.o;
+    for (var t = 0; t < 12; t++) {
+      var x = Math.random() * v.W, y = Math.random() * v.H;
+      if (!isSea(x, y)) continue;
+      if (!this.vel(x, y, o)) continue;
+      var mx = 60 + Math.random() * 70;
+      this.px[i] = x;
+      this.py[i] = y;
+      this.max[i] = mx;
+      this.age[i] = this.stagger ? Math.random() * mx * 0.85 : 0;
+      this.hd[i] = 0;
+      this.tx[i * TL] = x;
+      this.ty[i * TL] = y;
+      this.cnt[i] = 1;
       return;
     }
-    this.lat[i] = lat;
-    this.lon[i] = lon;
-    this.age[i] = LIFE - 1;
   };
-  Flow.prototype.frame = function (f, k) {
-    if (!canDraw()) return;
-    var ctx = this.ctx, map = this.map, o = this.o;
-    var W = this.cv.width, H = this.cv.height;
-    this.bounds = map.getBounds();
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = 'rgba(0,0,0,' + this.fade + ')';
-    ctx.fillRect(0, 0, W, H);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.lineWidth = this.lw;
-    ctx.lineCap = 'round';
+  Flow.prototype.kill = function (i) {
+    this.age[i] = this.max[i];
+    this.cnt[i] = 0;
+  };
+  Flow.prototype.step = function (k) {
+    var v = VIEW, W = v.W, H = v.H, o = this.o;
     for (var i = 0; i < this.n; i++) {
-      if (this.age[i] >= LIFE) this.spawn(i, f);
-      var lat = this.lat[i], lon = this.lon[i];
-      if (!this.field(f, lat, lon, o)) { this.age[i] = LIFE; continue; }
-      var p = map.latLngToContainerPoint([lat, lon]);
-      var nx = p.x + o.dx * k, ny = p.y - o.dy * k;
-      if (nx < 0 || ny < 0 || nx > W || ny > H) { this.age[i] = LIFE; continue; }
-      // الجسيم لا يدخل اليابسة أبداً
-      if (!isSea(nx, ny)) { this.age[i] = LIFE; continue; }
-      ctx.strokeStyle = colorOf(this.pal, o.val);
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(nx, ny);
-      ctx.stroke();
-      var ll = map.containerPointToLatLng([nx, ny]);
-      this.lat[i] = ll.lat;
-      this.lon[i] = ll.lng;
+      if (this.age[i] >= this.max[i]) {
+        this.spawn(i);
+        if (this.age[i] >= this.max[i]) continue;
+      }
+      var x = this.px[i], y = this.py[i];
+      if (!this.vel(x, y, o)) { this.kill(i); continue; }
+      var nx = x + o.vx * k, ny = y + o.vy * k;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H || !isSea(nx, ny)) { this.kill(i); continue; }
+      this.px[i] = nx;
+      this.py[i] = ny;
+      var h = (this.hd[i] + 1) % TL;
+      this.hd[i] = h;
+      this.tx[i * TL + h] = nx;
+      this.ty[i * TL + h] = ny;
+      if (this.cnt[i] < TL) this.cnt[i]++;
       this.age[i] += k;
     }
-    // شبكة أمان: مسح أي بقايا على اليابسة
-    if (maskOK && seaMask && seaMask.width === W && seaMask.height === H) {
-      ctx.globalCompositeOperation = 'destination-in';
-      ctx.drawImage(seaMask, 0, 0);
-      ctx.globalCompositeOperation = 'source-over';
+    this.stagger = false;
+  };
+  Flow.prototype.draw = function () {
+    var ctx = this.ctx, v = VIEW;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, v.W, v.H);
+    var paths = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+    for (var i = 0; i < this.n; i++) {
+      var c = this.cnt[i];
+      if (c < 2) continue;
+      var m = c, rem = this.max[i] - this.age[i];
+      if (rem < m) m = Math.floor(rem);
+      if (m < 2) continue;
+      var base = i * TL, hd = this.hd[i];
+      var ax = this.tx[base + hd], ay = this.ty[base + hd];
+      var b = 0, seg = 0;
+      while (b < m - 1) {
+        var nb = b + STRIDE;
+        if (nb > m - 1) nb = m - 1;
+        var idx = (hd - nb + TL * 2) % TL;
+        var bx = this.tx[base + idx], by = this.ty[base + idx];
+        var bk = seg >> 1;
+        if (bk > 3) bk = 3;
+        paths[bk].moveTo(ax, ay);
+        paths[bk].lineTo(bx, by);
+        ax = bx;
+        ay = by;
+        b = nb;
+        seg++;
+      }
+    }
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = this.lw;
+    for (var q = 0; q < 4; q++) {
+      ctx.strokeStyle = 'rgba(255,255,255,' + ALPHAS[q] + ')';
+      ctx.stroke(paths[q]);
     }
   };
+  Flow.prototype.frame = function (f, k) {
+    if (!VIEW || !canDraw()) return;
+    if (this.geoVer !== VIEW.ver) {
+      this.buildGeo();
+      this.lastF = -99;
+      this.ovDirty = true;
+    }
+    if (this.lastF < -90 || Math.abs(f - this.lastF) > 0.05) {
+      this.buildRaster(f);
+      this.lastF = f;
+    }
+    if (this.ovDirty || Math.abs(f - this.ovF) > 0.12) {
+      this.drawOverlay();
+      this.ovF = f;
+    }
+    this.step(k);
+    this.draw();
+  };
 
+  // ===== الواجهة =====
   function compass(deg) {
     return COMPASS[Math.round(deg / 45) % 8];
   }
@@ -307,6 +562,11 @@
     var ref = cur || wav;
     if (!ref) { ui.time.textContent = 'لا توجد بيانات'; return; }
 
+    if (cur) {
+      cur.u = smoothArr(cur, cur.u);
+      cur.v = smoothArr(cur, cur.v);
+    }
+
     var base = Date.parse(ref.times[0]);
     var step = ref.T > 1 ? (Date.parse(ref.times[1]) - base) : 10800000;
     function off(g) { return (Date.parse(g.times[0]) - base) / step; }
@@ -317,8 +577,8 @@
     if (!(st.f >= 0)) st.f = 0;
     if (st.f > nF) st.f = 0;
 
-    var curFlow = cur ? new Flow(map, curField(cur, curOff), CUR_PAL, 2200, 1.6, 0.06, 452) : null;
-    var wavFlow = wav ? new Flow(map, wavField(wav, wavOff), WAV_PAL, 1600, 2.4, 0.10, 451) : null;
+    var curFlow = cur ? new Flow(map, 'cur', cur, curOff, CUR_PAL, 260, 1.4, 452) : null;
+    var wavFlow = wav ? new Flow(map, 'wav', wav, wavOff, WAV_PAL, 330, 1.7, 452) : null;
 
     ui.slider.max = nF;
     ui.slider.value = st.f;
@@ -378,6 +638,13 @@
       L.DomEvent.disableScrollPropagation(ui.panel);
     }
 
+    function refreshView() {
+      var c = map.getContainer();
+      var W = c.clientWidth, H = c.clientHeight;
+      if (!W || !H) return;
+      VIEW = makeView(map, W, H);
+    }
+
     // بناء قناع البحر للمشهد الحالي
     function buildMask() {
       if (!(window.LAND && LAND.ready())) return;
@@ -398,34 +665,40 @@
       seaArr = arr;
       seaW = W;
       seaH = H;
+      VIEW = makeView(map, W, H);
       maskOK = true;
+    }
+    function onViewChange() {
+      if (window.LAND && LAND.ready()) buildMask();
+      else if (drawAnyway) refreshView();
     }
     var maskTimer = 0;
     function scheduleMask() {
       clearTimeout(maskTimer);
-      maskTimer = setTimeout(buildMask, 40);
+      maskTimer = setTimeout(onViewChange, 40);
     }
     // محاولة تحميل الساحل مع إعادة المحاولة عند فشل الشبكة
     var tries = 0;
     function ensureLand() {
-      if (!window.LAND) { drawAnyway = true; return; }
+      if (!window.LAND) { drawAnyway = true; refreshView(); return; }
       if (LAND.ready()) { buildMask(); return; }
       LAND.load(function () { buildMask(); });
       tries++;
-      if (tries >= 6) { drawAnyway = true; return; }
+      if (tries >= 6) { drawAnyway = true; refreshView(); return; }
       setTimeout(ensureLand, 4000);
     }
     ensureLand();
 
     function clearAll() {
       maskOK = false;
+      VIEW = null;
       if (curFlow) curFlow.clear();
       if (wavFlow) wavFlow.clear();
     }
     map.on('movestart zoomstart move zoom', clearAll);
     map.on('moveend zoomend', scheduleMask);
     map.on('resize', function () {
-      maskOK = false;
+      clearAll();
       if (curFlow) curFlow.resize();
       if (wavFlow) wavFlow.resize();
       scheduleMask();
