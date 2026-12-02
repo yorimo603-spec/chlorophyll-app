@@ -20,6 +20,7 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/Worl
 var chlLayer = null;
 var data = null;
 var bnd = null;
+var chlBig = null;
 var layersCtl = L.control.layers(null, null, {collapsed: true}).addTo(map);
 document.getElementById('info').textContent = 'جاري التحميل...';
 
@@ -122,18 +123,45 @@ for (var si = 0; si < STOPS.length; si++) {
   var sc = STOPS[si][1];
   gp.push('rgb(' + sc[0] + ',' + sc[1] + ',' + sc[2] + ') ' + (STOPS[si][0] * 100) + '%');
 }
-/* تحديث أرقام شريط الألوان */
-(function () {
-  var all = document.getElementById('legend').getElementsByTagName('*');
-  for (var q = 0; q < all.length; q++) {
-    if (all[q].children.length === 0) {
-      var tx = all[q].textContent.trim();
-      if (tx === '5') all[q].textContent = '1.2+';
-      else if (tx === '0.5') all[q].textContent = '0.25';
-    }
-  }
-})();
 document.getElementById('bar').style.background = 'linear-gradient(to right,' + gp.join(',') + ')';
+
+/* ميركاتور */
+function merc(lat) {
+  var s = Math.sin(lat * Math.PI / 180);
+  return Math.log((1 + s) / (1 - s)) / 2;
+}
+function invMerc(y) {
+  return (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
+}
+
+/* ملء الشريط الفارغ قرب الساحل: كل خلية فارغة تأخذ متوسط جيرانها */
+function fillCoast(src, nx, ny, passes) {
+  var cur = src;
+  for (var p = 0; p < passes; p++) {
+    var nxt = new Float32Array(cur);
+    for (var y = 0; y < ny; y++) {
+      for (var x = 0; x < nx; x++) {
+        var i = y * nx + x;
+        if (cur[i] === cur[i]) continue;
+        var sum = 0, cnt = 0;
+        for (var dy = -1; dy <= 1; dy++) {
+          var yy = y + dy;
+          if (yy < 0 || yy >= ny) continue;
+          for (var dx = -1; dx <= 1; dx++) {
+            var xx = x + dx;
+            if (xx < 0 || xx >= nx) continue;
+            var v = cur[yy * nx + xx];
+            if (v !== v) continue;
+            sum += v; cnt++;
+          }
+        }
+        if (cnt > 0) nxt[i] = sum / cnt;
+      }
+    }
+    cur = nxt;
+  }
+  return cur;
+}
 
 /* تنعيم الشبكة (يتجاهل الخلايا الفارغة) */
 function smoothGrid(src, nx, ny) {
@@ -159,6 +187,72 @@ function smoothGrid(src, nx, ny) {
     }
   }
   return out;
+}
+
+/* طبقة الكلوروفيل: canvas يُعاد رسمه ويُقصّ عند الساحل الحقيقي */
+var ChlLayer = L.Layer.extend({
+  onAdd: function (m) {
+    this._map = m;
+    if (!this._c) {
+      var c = document.createElement('canvas');
+      c.style.position = 'absolute';
+      c.style.left = '0';
+      c.style.top = '0';
+      c.style.pointerEvents = 'none';
+      this._c = c;
+      this._x = c.getContext('2d');
+    }
+    m.getPane('overlayPane').appendChild(this._c);
+    m.on('moveend resize zoomend', this._draw, this);
+    m.on('zoomstart', this._hide, this);
+    this._draw();
+  },
+  onRemove: function (m) {
+    m.off('moveend resize zoomend', this._draw, this);
+    m.off('zoomstart', this._hide, this);
+    if (this._c.parentNode) this._c.parentNode.removeChild(this._c);
+  },
+  _hide: function () {
+    this._c.style.visibility = 'hidden';
+  },
+  _draw: function () {
+    var m = this._map;
+    if (!m || !chlBig || !bnd) return;
+    var sz = m.getSize(), W = sz.x, H = sz.y;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var c = this._c, x = this._x;
+    var cw = Math.round(W * dpr), ch = Math.round(H * dpr);
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+    c.style.width = W + 'px';
+    c.style.height = H + 'px';
+    L.DomUtil.setPosition(c, m.containerPointToLayerPoint([0, 0]));
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.clearRect(0, 0, W, H);
+
+    var nw = m.latLngToContainerPoint([bnd.maxLat, bnd.minLon]);
+    var se = m.latLngToContainerPoint([bnd.minLat, bnd.maxLon]);
+    var dw = se.x - nw.x, dh = se.y - nw.y;
+    if (dw > 0 && dh > 0) {
+      var u0 = Math.max(0, (0 - nw.x) / dw), u1 = Math.min(1, (W - nw.x) / dw);
+      var v0 = Math.max(0, (0 - nw.y) / dh), v1 = Math.min(1, (H - nw.y) / dh);
+      if (u1 > u0 && v1 > v0) {
+        x.imageSmoothingEnabled = true;
+        x.drawImage(chlBig,
+          u0 * chlBig.width, v0 * chlBig.height,
+          (u1 - u0) * chlBig.width, (v1 - v0) * chlBig.height,
+          nw.x + u0 * dw, nw.y + v0 * dh,
+          (u1 - u0) * dw, (v1 - v0) * dh);
+      }
+    }
+    if (window.LAND && LAND.ready()) LAND.clip(x, m, W, H);
+    c.style.visibility = 'visible';
+  }
+});
+
+if (window.LAND) {
+  LAND.load(function () {
+    if (chlLayer && map.hasLayer(chlLayer)) chlLayer._draw();
+  });
 }
 
 map.on('click', function (e) {
@@ -209,19 +303,25 @@ fetch('chl_latest.json?' + Date.now())
       }
     }
 
+    grid = fillCoast(grid, nx, ny, 7);
     grid = smoothGrid(smoothGrid(grid, nx, ny), nx, ny);
+
     var scale = Math.max(2, Math.min(4, Math.floor(3000 / nx)));
-    var W = nx * scale, H = ny * scale;
+    var W = nx * scale;
+    var yTop = merc(maxLat), yBot = merc(minLat);
+    var H = Math.round(W * (yTop - yBot) / ((maxLon - minLon) * Math.PI / 180));
     var big = document.createElement('canvas');
     big.width = W; big.height = H;
     var bctx = big.getContext('2d');
     var img = bctx.createImageData(W, H);
 
     for (var y = 0; y < H; y++) {
-      var fy = (y + 0.5) / scale - 0.5;
+      var ym = yTop - (y + 0.5) / H * (yTop - yBot);
+      var lat = invMerc(ym);
+      var fy = (maxLat - lat) / (maxLat - minLat) * (ny - 1);
       var y0 = Math.floor(fy), ty = fy - y0;
       for (var x = 0; x < W; x++) {
-        var fx = (x + 0.5) / scale - 0.5;
+        var fx = (x + 0.5) / W * (nx - 1);
         var x0 = Math.floor(fx), tx = fx - x0;
         var sum = 0, wsum = 0;
         for (var dy = 0; dy < 2; dy++) {
@@ -248,13 +348,12 @@ fetch('chl_latest.json?' + Date.now())
       }
     }
     bctx.putImageData(img, 0, 0);
+    chlBig = big;
 
-    var bounds = [[minLat, minLon], [maxLat, maxLon]];
-    chlLayer = L.imageOverlay(big.toDataURL(), bounds, {opacity: 1, zIndex: 400}).addTo(map);
-    chlLayer.getElement().style.imageRendering = 'auto';
+    chlLayer = new ChlLayer().addTo(map);
     layersCtl.addOverlay(chlLayer, 'الكلوروفيل');
-    document.getElementById('info').innerHTML = 'الكلوروفيل في سواحل الجزائر<br>تاريخ البيانات: ' + d.date;
-    map.fitBounds(bounds);
+    document.getElementById('info').innerHTML = 'الكلوروفيل في البحر المتوسط<br>تاريخ البيانات: ' + d.date;
+    map.fitBounds([[34.8, -3.0], [38.5, 9.5]]);
     updateUi();
   })
   .catch(function () {
