@@ -45,9 +45,9 @@ body #fbody{background:rgba(255,255,255,.95);padding:6px 8px;border-radius:10px;
 </div>
 <div id="info" class="box">جاري التحميل...</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="forecast.js?v=4"></script>
+<script src="forecast.js?v=5"></script>
 <script src="land.js?v=1"></script>
-<script src="temp.js?v=3"></script>
+<script src="temp.js?v=4"></script>
 <script src="app.js?v=7"></script>
 <script>
 (function(){
@@ -62,6 +62,7 @@ mw.className=isOn('fbWav')?'on':'';
 mt.className=tempOn()?'on':'';
 mh.className=chlOn()?'on':'';
 document.getElementById('legend').style.display=chlOn()?'block':'none';
+document.getElementById('info').style.display=chlOn()?'block':'none';
 }
 mc.onclick=function(){if(tempOn())TEMP.off();click('fbCur');setTimeout(sync,60);};
 mw.onclick=function(){if(tempOn())TEMP.off();click('fbWav');setTimeout(sync,60);};
