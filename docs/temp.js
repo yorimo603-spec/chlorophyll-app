@@ -1,4 +1,4 @@
-/* temp.js - حرارة سطح البحر: ألوان بارزة + خطوط حرارة + فواصل حرارية
+/* temp.js - حرارة سطح البحر: ألوان بارزة + خطوط حرارة رفيعة + فواصل حرارية
    يقرأ طبقة tem من forecast_latest.json ويستعمل دوال forecast.js (FC) */
 (function () {
   'use strict';
@@ -8,7 +8,10 @@
   var S = 3;                       // خطوة الشبكة بالبكسل (أصغر = أدق وأبطأ)
   var COLOR_A = 225;               // كثافة الألوان (0-255)
   var FIX_LO = 15, FIX_HI = 23;    // المقياس الثابت
-  var LBL = 110;                   // أدنى مسافة بين أرقام الدرجات (بكسل)
+  var LBL = 120;                   // أدنى مسافة بين أرقام الدرجات (بكسل)
+  var ISO_MINOR_W = 0.5, ISO_MAJOR_W = 0.9;   // سمك خطوط الحرارة
+  var FRONT_W = [0.9, 1.3, 1.8];              // سمك الفواصل (ضعيفة، متوسطة، قوية)
+  var FRONT_A = [0.55, 0.8, 1];               // شفافية الفواصل
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
 
   var PSTOPS = [[0, '#4c1d95'], [0.12, '#1d4ed8'], [0.25, '#0ea5e9'], [0.38, '#06d6a0'],
@@ -16,7 +19,6 @@
 
   var map = null, ui = null, cv = null, ctx = null, g = null;
   var sc = document.createElement('canvas'), scx = sc.getContext('2d');
-  var fc = document.createElement('canvas'), fcx = fc.getContext('2d');
   var base = 0, step = 10800000;
   var on = false, fronts = true, iso = true, auto = true, loading = false, raf = 0;
   var st = { f: 0 };
@@ -129,7 +131,6 @@
       ry0[j] = y0; rfy[j] = p - y0; cubicW(p - y0, wy, j * 4);
     }
     sc.width = gw; sc.height = gh;
-    fc.width = gw; fc.height = gh;
   }
   // قيمة الحرارة عند خلية (استيفاء bicubic، ويعود إلى bilinear قرب الساحل)
   function at(arr, t, j, i) {
@@ -204,35 +205,92 @@
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(sc, -S / 2, -S / 2, gw * S, gh * S);
   }
-  function paintFronts() {
-    var gm = new Float32Array(gw * gh), vals = [], zoom = map.getZoom();
-    var j, i, idx;
-    for (j = 1; j < gh - 1; j++) {
-      var kmpx = 156.54303392 * Math.cos(latRow[j] * Math.PI / 180) / Math.pow(2, zoom);
-      for (i = 1; i < gw - 1; i++) {
+
+  // الفواصل الحرارية: خطوط رفيعة على قمة التغيّر الحراري
+  function drawFronts() {
+    var N = gw * gh, gx = new Float32Array(N), gy = new Float32Array(N), gm = new Float32Array(N);
+    var zoom = map.getZoom(), i, j, idx;
+    for (idx = 0; idx < N; idx++) gm[idx] = NaN;
+    for (j = 2; j < gh - 2; j++) {
+      var kmpx = 0.15654303392 * Math.cos(latRow[j] * Math.PI / 180) / Math.pow(2, zoom); // كم لكل بكسل
+      for (i = 2; i < gw - 2; i++) {
         idx = j * gw + i;
-        var a = F[idx - 1], b = F[idx + 1], c = F[idx - gw], e = F[idx + gw];
-        if (a !== a || b !== b || c !== c || e !== e) { gm[idx] = NaN; continue; }
-        var dx = (b - a) / (2 * S), dy = (e - c) / (2 * S);
-        var q = Math.sqrt(dx * dx + dy * dy) / kmpx;
-        gm[idx] = q;
-        vals.push(q);
+        var a = F[idx - 2], b = F[idx + 2], c = F[idx - 2 * gw], e = F[idx + 2 * gw];
+        if (a !== a || b !== b || c !== c || e !== e) continue;
+        var dx = (b - a) / (4 * S), dy = (e - c) / (4 * S);
+        gx[idx] = dx; gy[idx] = dy;
+        gm[idx] = Math.sqrt(dx * dx + dy * dy) / kmpx; // °م لكل كم
+      }
+    }
+    // تنعيم خفيف لقوة التغيّر
+    var gs = new Float32Array(N), vals = [];
+    for (j = 3; j < gh - 3; j++) {
+      for (i = 3; i < gw - 3; i++) {
+        idx = j * gw + i;
+        if (gm[idx] !== gm[idx]) continue;
+        var sum = 0, cnt = 0;
+        for (var dj = -1; dj <= 1; dj++) {
+          for (var di = -1; di <= 1; di++) {
+            var q0 = gm[idx + dj * gw + di];
+            if (q0 === q0) { sum += q0; cnt++; }
+          }
+        }
+        gs[idx] = sum / cnt;
+        vals.push(gs[idx]);
       }
     }
     if (vals.length < 50) return;
     vals.sort(function (x, y) { return x - y; });
-    var g0 = Math.max(0.03, vals[Math.floor(vals.length * 0.85)]);
-    var g1 = Math.max(g0 + 0.05, vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.99))]);
-    var img = fcx.createImageData(gw, gh), d = img.data;
-    for (idx = 0; idx < gw * gh; idx++) {
-      var q2 = gm[idx], p = idx * 4;
-      if (!(q2 > g0)) { d[p + 3] = 0; continue; }
-      var s = Math.pow(clamp((q2 - g0) / (g1 - g0), 0, 1), 0.8);
-      d[p] = 255; d[p + 1] = 255; d[p + 2] = 255; d[p + 3] = Math.round(s * 240);
+    var g0 = Math.max(0.08, vals[Math.floor(vals.length * 0.88)]);
+    var g1 = Math.max(g0 + 0.1, vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.995))]);
+    // اختيار خلايا القمة فقط (non-maximum suppression)
+    var ridge = new Uint8Array(N);
+    for (j = 3; j < gh - 3; j++) {
+      for (i = 3; i < gw - 3; i++) {
+        idx = j * gw + i;
+        var q = gs[idx];
+        if (!(q > g0)) continue;
+        var ux = gx[idx], uy = gy[idx], m = Math.sqrt(ux * ux + uy * uy);
+        if (m < 1e-9) continue;
+        ux /= m; uy /= m;
+        var rx = Math.round(ux), ry = Math.round(uy);
+        var n1 = gs[idx + ry * gw + rx], n2 = gs[idx - ry * gw - rx];
+        if ((n1 !== n1 || q >= n1) && (n2 !== n2 || q > n2)) ridge[idx] = 1;
+      }
     }
-    fcx.putImageData(img, 0, 0);
-    ctx.drawImage(fc, -S / 2, -S / 2, gw * S, gh * S);
+    var paths = [new Path2D(), new Path2D(), new Path2D()], h = S * 1.1;
+    for (j = 3; j < gh - 3; j++) {
+      for (i = 3; i < gw - 3; i++) {
+        idx = j * gw + i;
+        if (!ridge[idx]) continue;
+        // حذف البقع المعزولة: نريد خلية واحدة مجاورة على الأقل أو أكثر
+        var nb = ridge[idx - 1] + ridge[idx + 1] + ridge[idx - gw] + ridge[idx + gw] +
+          ridge[idx - gw - 1] + ridge[idx - gw + 1] + ridge[idx + gw - 1] + ridge[idx + gw + 1];
+        if (nb < 2) continue;
+        var ax = gx[idx], ay = gy[idx], mm = Math.sqrt(ax * ax + ay * ay);
+        var tx = -ay / mm, ty = ax / mm;
+        var s = clamp((gs[idx] - g0) / (g1 - g0), 0, 1);
+        var bk = s < 0.34 ? 0 : (s < 0.67 ? 1 : 2);
+        var px = i * S, py = j * S;
+        paths[bk].moveTo(px - tx * h, py - ty * h);
+        paths[bk].lineTo(px + tx * h, py + ty * h);
+      }
+    }
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (var k = 0; k < 3; k++) {
+      ctx.lineWidth = FRONT_W[k] + 1.6;
+      ctx.strokeStyle = 'rgba(0,0,0,' + (0.28 * FRONT_A[k]) + ')';
+      ctx.stroke(paths[k]);
+    }
+    for (var k2 = 0; k2 < 3; k2++) {
+      ctx.lineWidth = FRONT_W[k2];
+      ctx.strokeStyle = 'rgba(255,255,255,' + FRONT_A[k2] + ')';
+      ctx.stroke(paths[k2]);
+    }
   }
+
+  // خطوط الحرارة (متساوية الحرارة) رفيعة مع أرقام صغيرة
   function drawIso() {
     var span = hi - lo;
     var minor = span <= 3 ? 0.25 : (span <= 6 ? 0.5 : 1);
@@ -261,8 +319,8 @@
               var key = k + ':' + Math.floor(mx2 / LBL) + ':' + Math.floor(my2 / LBL);
               if (!taken[key]) {
                 taken[key] = 1;
-                var gx = (b + c - a - d) / 2, gy = (d + c - a - b) / 2;
-                var ang = Math.atan2(gx, -gy);
+                var gx2 = (b + c - a - d) / 2, gy2 = (d + c - a - b) / 2;
+                var ang = Math.atan2(gx2, -gy2);
                 if (ang > Math.PI / 2) ang -= Math.PI;
                 if (ang < -Math.PI / 2) ang += Math.PI;
                 labels.push({ x: mx2, y: my2, a: ang, t: Lv });
@@ -274,29 +332,26 @@
     }
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.lineWidth = 0.7;
-    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+    ctx.lineWidth = ISO_MINOR_W;
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
     ctx.stroke(P1);
-    ctx.lineWidth = 2.8;
-    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = ISO_MAJOR_W;
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
     ctx.stroke(P2);
-    ctx.lineWidth = 1.3;
-    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-    ctx.stroke(P2);
-    ctx.font = 'bold 11px sans-serif';
+    ctx.font = '600 10px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.5;
     for (var q = 0; q < labels.length; q++) {
       var lb = labels[q];
       ctx.save();
       ctx.translate(lb.x, lb.y);
       ctx.rotate(lb.a);
-      var tx = (Math.round(lb.t * 10) / 10) + '°';
-      ctx.strokeStyle = 'rgba(0,0,0,0.65)';
-      ctx.strokeText(tx, 0, 0);
+      var tx2 = (Math.round(lb.t * 10) / 10) + '°';
+      ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+      ctx.strokeText(tx2, 0, 0);
       ctx.fillStyle = '#fff';
-      ctx.fillText(tx, 0, 0);
+      ctx.fillText(tx2, 0, 0);
       ctx.restore();
     }
   }
@@ -322,7 +377,7 @@
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
     paintColor();
-    if (fronts) paintFronts();
+    if (fronts) drawFronts();
     if (iso) drawIso();
     if (window.LAND && LAND.ready()) LAND.clip(ctx, map, W, H); // قص اللون عند خط الساحل
   }
@@ -439,7 +494,7 @@
         var k = Math.cos(la * Math.PI / 180);
         var gx = (c - d) / (2 * dl * k * 111), gy = (a - b) / (2 * dl * 111);
         var gm = Math.sqrt(gx * gx + gy * gy);
-        if (gm > 0.05) html += '<br>〰️ فاصل حراري: <b>' + gm.toFixed(2) + ' °م/كم</b>';
+        if (gm > 0.08) html += '<br>〰️ فاصل حراري: <b>' + gm.toFixed(2) + ' °م/كم</b>';
       }
       ui.read.innerHTML = html;
     });
