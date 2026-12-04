@@ -1,16 +1,17 @@
 /* forecast.js
    تيارات وأمواج متحركة بأسلوب Windy (توقعات 72 ساعة).
-   حركة بطيئة وسلسة، واللون يدل على السرعة. */
+   ألوان زاهية + حركة بطيئة وسلسة. */
 (function () {
   'use strict';
 
   var DATA_URL = 'forecast_latest.json';
   var KN = 1.943844;
   var CELL = 10;        // حجم خلية شبكة السرعات (بكسل)
-  var TL = 120;          // طول سجل الأثر (إطارات)
-  var STRIDE = 120;       // كل كم إطار نضع رأس خط في الأثر
-  var OV_ALPHA = 190;   // شفافية تلوين الخلفية (0 = بدون، 255 = كامل)
+  var TL = 60;          // طول سجل الأثر (إطارات)
+  var STRIDE = 3;       // كل كم إطار نضع رأس خط في الأثر
+  var OV_ALPHA = 215;   // قوة تلوين الخلفية (0 = بدون، 255 = كامل)
   var ALPHAS = [0.95, 0.65, 0.38, 0.16];
+  var LINE_RGB = '255,255,235';
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
   var COMPASS = ['شمال', 'شمال شرق', 'شرق', 'جنوب شرق', 'جنوب', 'جنوب غرب', 'غرب', 'شمال غرب'];
 
@@ -30,9 +31,9 @@
     return drawAnyway && !(window.LAND && LAND.ready());
   }
 
-  // ===== الألوان =====
-  var CUR_STOPS = [[0, '#3d2a9e'], [0.5, '#2b9ac9'], [1, '#6cc04a'], [1.5, '#e6d24a'], [2, '#f2872e'], [2.5, '#d93a5e'], [3, '#a83aa8']];
-  var WAV_STOPS = [[0, '#4f46e5'], [0.5, '#2563eb'], [1, '#06b6d4'], [2, '#22c55e'], [3, '#eab308'], [4, '#ef4444']];
+  // ===== الألوان (أسلوب Windy) =====
+  var CUR_STOPS = [[0, '#3b2a9a'], [0.4, '#2f6fe0'], [0.75, '#38b86a'], [1.2, '#a6d34a'], [1.57, '#f0d84a'], [1.94, '#f2872e'], [2.5, '#e0334f'], [3.1, '#b0359e']];
+  var WAV_STOPS = [[0, '#3b2a9a'], [0.5, '#2f6fe0'], [1, '#2bb3b0'], [1.5, '#38b86a'], [2, '#e6d24a'], [3, '#f2872e'], [4, '#d93a5e']];
 
   function hex2rgb(h) {
     return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)];
@@ -311,8 +312,8 @@
             if (u === u && vv === vv) {
               var s = Math.sqrt(u * u + vv * vv);
               if (s > 0.004) {
-                var px = 0.35 + 0.3 * s;
-                if (px > 0.7) px = 0.7;
+                var px = 0.15 + 0.35 * s;
+                if (px > 0.5) px = 0.5;
                 px *= zf;
                 vxA[idx] = u / s * px;
                 vyA[idx] = -vv / s * px;
@@ -327,8 +328,8 @@
             if (h === h && wu === wu && wv === wv) {
               var m = Math.sqrt(wu * wu + wv * wv);
               if (m > 1e-4) {
-                var pw = 0.35 + 0.1 * h;
-                if (pw > 0.6) pw = 0.6;
+                var pw = 0.2 + 0.1 * h;
+                if (pw > 0.5) pw = 0.5;
                 pw *= zf;
                 vxA[idx] = wu / m * pw;
                 vyA[idx] = -wv / m * pw;
@@ -396,7 +397,7 @@
       var x = Math.random() * v.W, y = Math.random() * v.H;
       if (!isSea(x, y)) continue;
       if (!this.vel(x, y, o)) continue;
-      var mx = 160 + Math.random() * 100;
+      var mx = 150 + Math.random() * 120;
       this.px[i] = x;
       this.py[i] = y;
       this.max[i] = mx;
@@ -453,7 +454,7 @@
         if (nb > m - 1) nb = m - 1;
         var idx = (hd - nb + TL * 2) % TL;
         var bx = this.tx[base + idx], by = this.ty[base + idx];
-        var bk = (seg / 3) | 0;
+        var bk = (seg / 5) | 0;
         if (bk > 3) bk = 3;
         paths[bk].moveTo(ax, ay);
         paths[bk].lineTo(bx, by);
@@ -467,7 +468,7 @@
     ctx.lineJoin = 'round';
     ctx.lineWidth = this.lw;
     for (var q = 0; q < 4; q++) {
-      ctx.strokeStyle = 'rgba(255,255,255,' + ALPHAS[q] + ')';
+      ctx.strokeStyle = 'rgba(' + LINE_RGB + ',' + ALPHAS[q] + ')';
       ctx.stroke(paths[q]);
     }
   };
@@ -510,8 +511,13 @@
     return 'linear-gradient(to right,' + parts.join(',') + ')';
   }
   function legendHTML(title, stops, labels) {
+    var max = stops[stops.length - 1][0];
     var nums = '';
-    for (var i = 0; i < labels.length; i++) nums += '<span>' + labels[i] + '</span>';
+    for (var i = 0; i < labels.length; i++) {
+      var p = parseFloat(labels[i]) / max * 100;
+      var tr = p <= 0 ? '0' : (p >= 100 ? '-100%' : '-50%');
+      nums += '<span style="position:absolute;left:' + p + '%;transform:translateX(' + tr + ')">' + labels[i] + '</span>';
+    }
     return '<div class="ft">' + title + '</div>' +
       '<div class="fbar" style="background:' + gradient(stops) + '"></div>' +
       '<div class="fnums">' + nums + '</div>';
@@ -523,8 +529,8 @@
       '#fpanel .frow{display:flex;gap:6px;align-items:center;margin:2px 0}' +
       '#fpanel .frow button{flex:1;padding:6px 4px;font-size:13px}' +
       '#fpanel .ft{text-align:center;font-size:11px;margin-top:3px}' +
-      '#fpanel .fbar{height:8px;border-radius:4px;margin:2px 0 1px}' +
-      '#fpanel .fnums{display:flex;justify-content:space-between;direction:ltr;font-size:10px}' +
+      '#fpanel .fbar{height:10px;border-radius:5px;margin:2px 0 1px}' +
+      '#fpanel .fnums{position:relative;height:14px;direction:ltr;font-size:10px}' +
       '#fSlider{flex:1;min-width:0}' +
       '#fTime{min-width:74px;text-align:center;font-size:11px}' +
       '#fread{font-size:12px;line-height:1.5;margin-top:2px}';
@@ -562,9 +568,17 @@
     var ref = cur || wav;
     if (!ref) { ui.time.textContent = 'لا توجد بيانات'; return; }
 
+    // تنعيم الحقول لتكون الدوامات متناسقة
     if (cur) {
       cur.u = smoothArr(cur, cur.u);
       cur.v = smoothArr(cur, cur.v);
+      cur.u = smoothArr(cur, cur.u);
+      cur.v = smoothArr(cur, cur.v);
+    }
+    if (wav) {
+      wav.hs = smoothArr(wav, wav.hs);
+      wav.wu = smoothArr(wav, wav.wu);
+      wav.wv = smoothArr(wav, wav.wv);
     }
 
     var base = Date.parse(ref.times[0]);
@@ -577,14 +591,14 @@
     if (!(st.f >= 0)) st.f = 0;
     if (st.f > nF) st.f = 0;
 
-    var curFlow = cur ? new Flow(map, 'cur', cur, curOff, CUR_PAL, 260, 1.4, 452) : null;
-    var wavFlow = wav ? new Flow(map, 'wav', wav, wavOff, WAV_PAL, 330, 1.7, 452) : null;
+    var curFlow = cur ? new Flow(map, 'cur', cur, curOff, CUR_PAL, 260, 1.2, 452) : null;
+    var wavFlow = wav ? new Flow(map, 'wav', wav, wavOff, WAV_PAL, 330, 1.5, 452) : null;
 
     ui.slider.max = nF;
     ui.slider.value = st.f;
     var LEG = {
-      cur: legendHTML('سرعة التيار (عقدة)', CUR_STOPS, ['0', '0.5', '1', '1.5', '2+']),
-      wav: legendHTML('ارتفاع الموج (متر)', WAV_STOPS, ['0', '1', '2', '3', '4+'])
+      cur: legendHTML('سرعة التيار (عقدة)', CUR_STOPS, ['0', '0.5', '1', '1.5', '2', '3']),
+      wav: legendHTML('ارتفاع الموج (متر)', WAV_STOPS, ['0', '1', '2', '3', '4'])
     };
     var HINT = 'اضغط على الخريطة لقراءة القيمة.';
     if (cur) ui.bCur.disabled = false;
@@ -736,10 +750,10 @@
 
     var last = performance.now();
     function loop(now) {
-      var k = Math.min((now - last) / 33.3, 3);
+      var k = Math.min((now - last) / 16.667, 3);
       last = now;
       if (st.playing) {
-        st.f += 0.005 * k;
+        st.f += 0.004 * k;
         if (st.f > nF) st.f = 0;
         ui.slider.value = st.f;
         updateTime();
