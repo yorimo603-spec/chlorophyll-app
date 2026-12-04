@@ -281,15 +281,15 @@ fetch('chl_latest.json?' + Date.now())
     /* بدون تنعيم إضافي: القيم الحقيقية تبقى كما هي لتظهر الفروقات قرب الساحل */
     grid = fillCoast(grid, nx, ny, 3);
 
-    /* مدى الألوان تلقائياً حسب البيانات (من 2% إلى 98% من القيم) */
+    /* مدى الألوان تلقائياً حسب البيانات (من 5% إلى 93% من القيم) */
     var vals = [];
     for (var q = 0; q < grid.length; q += 2) { if (grid[q] === grid[q]) vals.push(grid[q]); }
     vals.sort(function (a, b) { return a - b; });
     if (vals.length > 50) {
-      var lo = vals[Math.floor(vals.length * 0.02)];
-      var hi = vals[Math.floor(vals.length * 0.98)];
+      var lo = vals[Math.floor(vals.length * 0.05)];
+      var hi = vals[Math.floor(vals.length * 0.93)];
       LMIN = Math.max(Math.log10(0.02), lo);
-      LMAX = Math.min(Math.log10(10), hi);
+      LMAX = Math.min(Math.log10(3), hi);
       /* مدى أدنى حتى لا تتضخم الفروقات الصغيرة جداً */
       if (LMAX - LMIN < 0.7) {
         var mid = (LMAX + LMIN) / 2;
