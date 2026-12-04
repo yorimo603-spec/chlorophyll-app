@@ -303,8 +303,23 @@ fetch('chl_latest.json?' + Date.now())
       }
     }
 
-    grid = fillCoast(grid, nx, ny, 7);
-    grid = smoothGrid(smoothGrid(grid, nx, ny), nx, ny);
+    grid = fillCoast(grid, nx, ny, 3);
+    grid = smoothGrid(grid, nx, ny);
+    /* مدى الألوان تلقائياً حسب البيانات */
+    var vals = [];
+    for (var q = 0; q < grid.length; q += 3) { if (grid[q] === grid[q]) vals.push(grid[q]); }
+    vals.sort(function (a, b) { return a - b; });
+    if (vals.length > 50) {
+      var lo = vals[Math.floor(vals.length * 0.03)];
+      var hi = vals[Math.floor(vals.length * 0.985)];
+      LMIN = Math.max(Math.log10(0.03), Math.min(lo, Math.log10(0.08)));
+      LMAX = Math.max(Math.log10(1.5), Math.min(hi, Math.log10(10)));
+    }
+    var nm = document.getElementById('nums');
+    if (nm) {
+      var f2 = function (l) { var v = Math.pow(10, l); return v < 1 ? v.toFixed(2) : v.toFixed(1); };
+      nm.innerHTML = '<span>' + f2(LMIN) + '</span><span>' + f2((LMIN + LMAX) / 2) + '</span><span>' + f2(LMAX) + '+</span>';
+    }
 
     var scale = Math.max(2, Math.min(4, Math.floor(3000 / nx)));
     var W = nx * scale;
