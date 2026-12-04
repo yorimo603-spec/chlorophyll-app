@@ -1,4 +1,4 @@
-Var map = L.map('map', {maxZoom: 19, minZoom: 5}).setView([36.6, 3.0], 6);
+var map = L.map('map', {maxZoom: 19, minZoom: 5}).setView([36.6, 3.0], 6);
 
 var sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
   maxZoom: 19, maxNativeZoom: 17, attribution: 'Tiles © Esri'
