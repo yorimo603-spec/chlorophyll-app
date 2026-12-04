@@ -1,14 +1,14 @@
 /* forecast.js
    تيارات وأمواج متحركة بأسلوب Windy (توقعات 72 ساعة).
-   يقرأ forecast_latest.json ولا يعدّل أي ملف آخر في الموقع. */
+   حركة بطيئة وسلسة، واللون يدل على السرعة. */
 (function () {
   'use strict';
 
   var DATA_URL = 'forecast_latest.json';
   var KN = 1.943844;
   var CELL = 10;        // حجم خلية شبكة السرعات (بكسل)
-  var TL = 24;          // طول سجل الأثر (إطارات)
-  var STRIDE = 3;       // كل كم إطار نضع رأس خط في الأثر
+  var TL = 60;          // طول سجل الأثر (إطارات)
+  var STRIDE = 6;       // كل كم إطار نضع رأس خط في الأثر
   var OV_ALPHA = 125;   // شفافية تلوين الخلفية (0 = بدون، 255 = كامل)
   var ALPHAS = [0.95, 0.65, 0.38, 0.16];
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -311,8 +311,8 @@
             if (u === u && vv === vv) {
               var s = Math.sqrt(u * u + vv * vv);
               if (s > 0.004) {
-                var px = 0.4 + 2.0 * s;
-                if (px > 3.2) px = 3.2;
+                var px = 0.35 + 0.3 * s;
+                if (px > 0.7) px = 0.7;
                 px *= zf;
                 vxA[idx] = u / s * px;
                 vyA[idx] = -vv / s * px;
@@ -327,8 +327,8 @@
             if (h === h && wu === wu && wv === wv) {
               var m = Math.sqrt(wu * wu + wv * wv);
               if (m > 1e-4) {
-                var pw = 0.55 + 0.5 * h;
-                if (pw > 3) pw = 3;
+                var pw = 0.35 + 0.1 * h;
+                if (pw > 0.6) pw = 0.6;
                 pw *= zf;
                 vxA[idx] = wu / m * pw;
                 vyA[idx] = -wv / m * pw;
@@ -396,7 +396,7 @@
       var x = Math.random() * v.W, y = Math.random() * v.H;
       if (!isSea(x, y)) continue;
       if (!this.vel(x, y, o)) continue;
-      var mx = 60 + Math.random() * 70;
+      var mx = 160 + Math.random() * 100;
       this.px[i] = x;
       this.py[i] = y;
       this.max[i] = mx;
@@ -453,7 +453,7 @@
         if (nb > m - 1) nb = m - 1;
         var idx = (hd - nb + TL * 2) % TL;
         var bx = this.tx[base + idx], by = this.ty[base + idx];
-        var bk = seg >> 1;
+        var bk = (seg / 3) | 0;
         if (bk > 3) bk = 3;
         paths[bk].moveTo(ax, ay);
         paths[bk].lineTo(bx, by);
@@ -739,7 +739,7 @@
       var k = Math.min((now - last) / 16.667, 3);
       last = now;
       if (st.playing) {
-        st.f += 0.012 * k;
+        st.f += 0.005 * k;
         if (st.f > nF) st.f = 0;
         ui.slider.value = st.f;
         updateTime();
