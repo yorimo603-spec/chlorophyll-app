@@ -100,7 +100,7 @@ var STOPS = [
   [0.45, [0, 225, 170]], [0.60, [110, 235, 60]], [0.75, [255, 235, 0]],
   [0.88, [255, 110, 0]], [1.00, [200, 0, 40]]
 ];
-var LMIN = Math.log10(0.05), LMAX = Math.log10(1.2); /* أحمر عند 1.2 فأكثر */
+var LMIN = Math.log10(0.05), LMAX = Math.log10(1.2);
 
 function colorAt(t) {
   t = Math.max(0, Math.min(1, t));
@@ -134,7 +134,8 @@ function invMerc(y) {
   return (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
 }
 
-/* ملء الشريط الفارغ قرب الساحل: كل خلية فارغة تأخذ متوسط جيرانها */
+/* ملء الشريط الفارغ قرب الساحل: كل خلية فارغة تأخذ متوسط جيرانها
+   (لا يغيّر الخلايا التي فيها بيانات حقيقية) */
 function fillCoast(src, nx, ny, passes) {
   var cur = src;
   for (var p = 0; p < passes; p++) {
@@ -161,32 +162,6 @@ function fillCoast(src, nx, ny, passes) {
     cur = nxt;
   }
   return cur;
-}
-
-/* تنعيم الشبكة (يتجاهل الخلايا الفارغة) */
-function smoothGrid(src, nx, ny) {
-  var out = new Float32Array(nx * ny);
-  for (var y = 0; y < ny; y++) {
-    for (var x = 0; x < nx; x++) {
-      var i = y * nx + x;
-      if (src[i] !== src[i]) { out[i] = NaN; continue; }
-      var sum = 0, wt = 0;
-      for (var dy = -1; dy <= 1; dy++) {
-        var yy = y + dy;
-        if (yy < 0 || yy >= ny) continue;
-        for (var dx = -1; dx <= 1; dx++) {
-          var xx = x + dx;
-          if (xx < 0 || xx >= nx) continue;
-          var v = src[yy * nx + xx];
-          if (v !== v) continue;
-          var k = (dx === 0 && dy === 0) ? 4 : ((dx === 0 || dy === 0) ? 2 : 1);
-          sum += v * k; wt += k;
-        }
-      }
-      out[i] = sum / wt;
-    }
-  }
-  return out;
 }
 
 /* طبقة الكلوروفيل: canvas يُعاد رسمه ويُقصّ عند الساحل الحقيقي */
@@ -303,17 +278,24 @@ fetch('chl_latest.json?' + Date.now())
       }
     }
 
+    /* بدون تنعيم إضافي: القيم الحقيقية تبقى كما هي لتظهر الفروقات قرب الساحل */
     grid = fillCoast(grid, nx, ny, 3);
-    grid = smoothGrid(grid, nx, ny);
-    /* مدى الألوان تلقائياً حسب البيانات */
+
+    /* مدى الألوان تلقائياً حسب البيانات (من 2% إلى 98% من القيم) */
     var vals = [];
-    for (var q = 0; q < grid.length; q += 3) { if (grid[q] === grid[q]) vals.push(grid[q]); }
+    for (var q = 0; q < grid.length; q += 2) { if (grid[q] === grid[q]) vals.push(grid[q]); }
     vals.sort(function (a, b) { return a - b; });
     if (vals.length > 50) {
-      var lo = vals[Math.floor(vals.length * 0.03)];
-      var hi = vals[Math.floor(vals.length * 0.985)];
-      LMIN = Math.max(Math.log10(0.03), Math.min(lo, Math.log10(0.08)));
-      LMAX = Math.max(Math.log10(1.5), Math.min(hi, Math.log10(10)));
+      var lo = vals[Math.floor(vals.length * 0.02)];
+      var hi = vals[Math.floor(vals.length * 0.98)];
+      LMIN = Math.max(Math.log10(0.02), lo);
+      LMAX = Math.min(Math.log10(10), hi);
+      /* مدى أدنى حتى لا تتضخم الفروقات الصغيرة جداً */
+      if (LMAX - LMIN < 0.7) {
+        var mid = (LMAX + LMIN) / 2;
+        LMIN = mid - 0.35;
+        LMAX = mid + 0.35;
+      }
     }
     var nm = document.getElementById('nums');
     if (nm) {
@@ -373,4 +355,4 @@ fetch('chl_latest.json?' + Date.now())
   })
   .catch(function () {
     document.getElementById('info').textContent = 'تعذر تحميل بيانات الكلوروفيل';
-  }); 
+  });
