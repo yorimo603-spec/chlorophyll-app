@@ -7,8 +7,8 @@
   var DATA_URL = 'forecast_latest.json';
   var KN = 1.943844;
   var CELL = 10;        // حجم خلية شبكة السرعات (بكسل)
-  var TL = 60;          // طول سجل الأثر (إطارات)
-  var STRIDE = 6;       // كل كم إطار نضع رأس خط في الأثر
+  var TL = 120;          // طول سجل الأثر (إطارات)
+  var STRIDE = 120;       // كل كم إطار نضع رأس خط في الأثر
   var OV_ALPHA = 125;   // شفافية تلوين الخلفية (0 = بدون، 255 = كامل)
   var ALPHAS = [0.95, 0.65, 0.38, 0.16];
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -736,7 +736,7 @@
 
     var last = performance.now();
     function loop(now) {
-      var k = Math.min((now - last) / 16.667, 3);
+      var k = Math.min((now - last) / 33.3, 3);
       last = now;
       if (st.playing) {
         st.f += 0.005 * k;
