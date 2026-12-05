@@ -1,0 +1,21 @@
+Now UTC: 2026-12-05 15:48
+
+== https://coastwatch.noaa.gov/erddap
+  51.8 h | noaacwS3AOLCIchlaDaily | Chlorophyll, Copernicus S-3A OLCI, Near Real-Time, Global 4km, Level 3 | last=2026-12-03T12:00:00Z
+  51.8 h | noaacwS3AOLCIchlaSectorXYDaily | Chlorophyll, Copernicus S-3A OLCI, Near Real-Time, Sector XY 750m, Lev | last=2026-12-03T12:00:00Z
+  51.8 h | noaacwS3BOLCIchlaDaily | Chlorophyll, Copernicus S-3B OLCI, Near Real-Time, Global 4km, Level 3 | last=2026-12-03T12:00:00Z
+  51.8 h | noaacwS3BOLCIchlaSectorXYDaily | Chlorophyll, Copernicus S-3B OLCI, Near Real-Time, Sector XY 750m, Lev | last=2026-12-03T12:00:00Z
+  54.3 h | noaacwS3AOLCIchlaSectorJIDaily | Chlorophyll, Copernicus S-3A OLCI, Near Real-Time, Sector JI 300m, Lev | last=2026-12-03T09:32:58Z
+  54.9 h | noaacwS3BOLCIchlaSectorJIDaily | Chlorophyll, Copernicus S-3B OLCI, Near Real-Time, Sector JI 300m, Lev | last=2026-12-03T08:52:50Z
+  75.8 h | noaacwN20VIIRSchlanomdifDaily | Chlorophyll-a Anomaly (difference), NOAA-20 VIIRS, Near Real-Time, 2km | last=2026-12-02T12:00:00Z
+  75.8 h | noaacwN20VIIRSchlanomratDaily | Chlorophyll-a Anomaly (ratio), NOAA-20 VIIRS, Near Real-Time, 2km Glob | last=2026-12-02T12:00:00Z
+ 183.8 h | noaacweddymunsterdaily | MUltiparameter NRT System for Tracking Eddies Retroactively and Multip | last=2026-11-28T00:00:00Z
+ 243.8 h | noaacwN20VIIRSSCIchlanomdifDaily | Chlorophyll-a Anomaly (difference), NOAA-20 VIIRS, Science Quality, 2k | last=2026-11-25T12:00:00Z
+ 243.8 h | noaacwN20VIIRSSCIchlanomratDaily | Chlorophyll-a Anomaly (ratio), NOAA-20 VIIRS, Science Quality, 2km Glo | last=2026-11-25T12:00:00Z
+
+== https://upwell.pfeg.noaa.gov/erddap
+  51.8 h | erdMBchla1day_LonPM180 | Chlorophyll-a, Aqua MODIS, NPP, 0.025 degrees, Pacific Ocean, 2006-pre | last=2026-12-03T12:00:00Z
+  75.8 h | erdMBchla3day_LonPM180 | Chlorophyll-a, Aqua MODIS, NPP, 0.025 degrees, Pacific Ocean, 2006-pre | last=2026-12-02T12:00:00Z
+  99.8 h | erdMBchla5day_LonPM180 | Chlorophyll-a, Aqua MODIS, NPP, 0.025 degrees, Pacific Ocean, 2013-pre | last=2026-12-01T12:00:00Z
+ 135.8 h | erdMBchla8day_LonPM180 | Chlorophyll-a, Aqua MODIS, NPP, 0.025 degrees, Pacific Ocean, 2006-pre | last=2026-11-30T00:00:00Z
+ 207.8 h | erdMBchla14day_LonPM180 | Chlorophyll-a, Aqua MODIS, NPP, 0.025 degrees, Pacific Ocean, 2006-pre | last=2026-11-27T00:00:00Z
