@@ -5,27 +5,26 @@
   map.getPane('nasa').style.zIndex = 410;
   map.getPane('nasa').style.pointerEvents = 'none';
 
-  function mk(daysAgo) {
+  function mk(layerId, level, label, daysAgo) {
     var d = new Date();
     d.setUTCDate(d.getUTCDate() - daysAgo);
     var date = d.toISOString().substr(0, 10);
-    return {
-      date: date,
-      layer: L.tileLayer(
-        'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_SNPP_L2_Chlorophyll_A/default/' +
-        date + '/GoogleMapsCompatible_Level7/{z}/{y}/{x}.png',
-        {
-          pane: 'nasa',
-          maxNativeZoom: 7,
-          maxZoom: 19,
-          opacity: 0.9,
-          attribution: 'NASA GIBS VIIRS ' + date
-        }
-      )
-    };
+    var l = L.tileLayer(
+      'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/' + layerId +
+      '/default/' + date + '/GoogleMapsCompatible_Level' + level + '/{z}/{y}/{x}.png',
+      {
+        pane: 'nasa',
+        maxNativeZoom: level,
+        maxZoom: 19,
+        opacity: 0.9,
+        attribution: 'NASA GIBS ' + label + ' ' + date
+      }
+    );
+    layersCtl.addOverlay(l, '🛰️ ' + label + (daysAgo ? ' أمس (' : ' اليوم (') + date + ')');
   }
 
-  var t0 = mk(0), t1 = mk(1);
-  layersCtl.addOverlay(t0.layer, '🛰️ NASA اليوم (' + t0.date + ')');
-  layersCtl.addOverlay(t1.layer, '🛰️ NASA أمس (' + t1.date + ')');
+  mk('VIIRS_SNPP_L2_Chlorophyll_A', 6, 'VIIRS', 0);
+  mk('VIIRS_SNPP_L2_Chlorophyll_A', 6, 'VIIRS', 1);
+  mk('MODIS_Aqua_L2_Chlorophyll_A', 7, 'MODIS', 0);
+  mk('MODIS_Aqua_L2_Chlorophyll_A', 7, 'MODIS', 1);
 })();
