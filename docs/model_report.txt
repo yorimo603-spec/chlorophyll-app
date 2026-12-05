@@ -1,5 +1,19 @@
-today UTC: 2026-12-05 22:49
-== datasets of MEDSEA_ANALYSISFORECAST_BGC_006_014
+today UTC: 2026-12-05 23:14
+
+== test cmems_mod_med_bgc-bio_anfc_4.2km_P1D-m
+variables: [np.str_('Forecast_Reference_Time'), np.str_('Processing_Status'), np.str_('nppv'), np.str_('o2')]
+time first/last: 2024-09-01T00:00 / 2026-12-14T00:00 count 835
+no chl variable here
+
+== test cmems_mod_med_bgc-pft_anfc_4.2km_P1D-m
+variables: [np.str_('Forecast_Reference_Time'), np.str_('Processing_Status'), np.str_('chl'), np.str_('diatoC'), np.str_('diatoChla'), np.str_('dinoC'), np.str_('dinoChla'), np.str_('nanoC'), np.str_('nanoChla'), np.str_('phyc'), np.str_('picoC'), np.str_('picoChla'), np.str_('zooc')]
+time first/last: 2024-09-01T00:00 / 2026-12-14T00:00 count 835
+2026-12-03 mean chl 0.166
+2026-12-05 mean chl 0.169
+2026-12-08 mean chl 0.172
+2026-12-14 mean chl 0.184
+
+== datasets of product
    cmems_mod_med_bgc-bio_anfc_4.2km_P1D-m
    cmems_mod_med_bgc-bio_anfc_4.2km_P1M-m
    cmems_mod_med_bgc-car_anfc_4.2km_P1D-m
@@ -13,26 +27,4 @@ today UTC: 2026-12-05 22:49
    cmems_mod_med_bgc-pft_anfc_4.2km_P1D-m
    cmems_mod_med_bgc-pft_anfc_4.2km_P1M-m
    cmems_mod_med_bgc_anfc_4.2km_static
-
-== test cmems_mod_med_bgc-bio_anfc_4.2km_P1D-m
-variables: [np.str_('Forecast_Reference_Time'), np.str_('Processing_Status'), np.str_('nppv'), np.str_('o2')]
-time first/last: 2024-09-01T00:00 / 2026-12-14T00:00 count 835
-no chl variable here
-
-== test cmems_mod_med_bgc-pft_anfc_4.2km_P1D-m
-variables: [np.str_('Forecast_Reference_Time'), np.str_('Processing_Status'), np.str_('chl'), np.str_('diatoC'), np.str_('diatoChla'), np.str_('dinoC'), np.str_('dinoChla'), np.str_('nanoC'), np.str_('nanoChla'), np.str_('phyc'), np.str_('picoC'), np.str_('picoChla'), np.str_('zooc')]
-time first/last: 2024-09-01T00:00 / 2026-12-14T00:00 count 835
-2026-12-01 mean chl 0.163
-2026-12-02 mean chl 0.163
-2026-12-03 mean chl 0.166
-2026-12-04 mean chl 0.168
-2026-12-05 mean chl 0.169
-2026-12-06 mean chl 0.169
-2026-12-07 mean chl 0.17
-2026-12-08 mean chl 0.172
-2026-12-09 mean chl 0.173
-2026-12-10 mean chl 0.174
-2026-12-11 mean chl 0.176
-2026-12-12 mean chl 0.178
-2026-12-13 mean chl 0.181
-2026-12-14 mean chl 0.184
+DONE
