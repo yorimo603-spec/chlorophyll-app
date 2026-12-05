@@ -34,7 +34,7 @@ if not idx:
 latn = [d for d in v.dims if d.startswith('lat')][0]
 lonn = [d for d in v.dims if d.startswith('lon')][0]
 v = v.isel(time=idx).transpose('time', latn, lonn)
-v = v.coarsen({latn: STEP, lonn: STEP}, boundary='trim').mean(skipna=True)
+v = v.coarsen({latn: STEP, lonn: STEP}, boundary='trim').mean()
 v = v.load()
 
 lats = [round(float(x), 4) for x in v[latn].values]
