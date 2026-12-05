@@ -166,30 +166,34 @@ function fillCoast(src, nx, ny, passes) {
   return cur;
 }
 
-/* تحضير البيانات: شبكة log10 + حدود + ملء الساحل */
+/* تحضير البيانات: شبكة log10 + شبكة العمر + حدود + ملء الساحل */
 function prep(d, passes) {
   var ny = d.lats.length, nx = d.lons.length;
   var latAsc = d.lats[0] < d.lats[ny - 1];
   var minLat = Math.min.apply(null, d.lats), maxLat = Math.max.apply(null, d.lats);
   var minLon = Math.min.apply(null, d.lons), maxLon = Math.max.apply(null, d.lons);
   var grid = new Float32Array(nx * ny);
+  var ageGrid = new Float32Array(nx * ny);
+  var hasAge = !!d.age;
   for (var r = 0; r < ny; r++) {
     var di = latAsc ? ny - 1 - r : r;
     for (var c = 0; c < nx; c++) {
       var v = d.values[di][c];
       grid[r * nx + c] = (v === null || v === undefined || v <= 0) ? NaN : Math.log10(v);
+      var a = hasAge ? d.age[di][c] : null;
+      ageGrid[r * nx + c] = (a === null || a === undefined) ? NaN : a;
     }
   }
   grid = fillCoast(grid, nx, ny, passes);
   return {
-    d: d, nx: nx, ny: ny, grid: grid,
+    d: d, nx: nx, ny: ny, grid: grid, ageGrid: ageGrid, hasAge: hasAge,
     bnd: {minLat: minLat, maxLat: maxLat, minLon: minLon, maxLon: maxLon}
   };
 }
 
-/* رسم الشبكة في canvas كبير (بإسقاط ميركاتور) */
+/* رسم الشبكة في canvas كبير (بإسقاط ميركاتور)؛ القياسات الأقدم أخفت لوناً */
 function render(p, scale) {
-  var nx = p.nx, ny = p.ny, grid = p.grid, b = p.bnd;
+  var nx = p.nx, ny = p.ny, grid = p.grid, ageGrid = p.ageGrid, b = p.bnd;
   var W = nx * scale;
   var yTop = merc(b.maxLat), yBot = merc(b.minLat);
   var H = Math.round(W * (yTop - yBot) / ((b.maxLon - b.minLon) * Math.PI / 180));
@@ -223,11 +227,22 @@ function render(p, scale) {
       var t = (sum / wsum - LMIN) / (LMAX - LMIN);
       t = Math.max(0, Math.min(0.9999, t));
       var col2 = colorAt(t);
+
+      /* الشفافية حسب عمر القياس: 0 يوم = 215، وتقل 22 لكل يوم */
+      var alpha = 215;
+      if (p.hasAge) {
+        var ry = Math.min(ny - 1, Math.max(0, Math.round(fy)));
+        var rx = Math.min(nx - 1, Math.max(0, Math.round(fx)));
+        var ag = ageGrid[ry * nx + rx];
+        if (ag !== ag) ag = 2;
+        alpha = 215 - 22 * Math.min(ag, 4);
+      }
+
       var pp = (y * W + x) * 4;
       img.data[pp] = col2[0];
       img.data[pp + 1] = col2[1];
       img.data[pp + 2] = col2[2];
-      img.data[pp + 3] = 215;
+      img.data[pp + 3] = alpha;
     }
   }
   bctx.putImageData(img, 0, 0);
@@ -313,8 +328,8 @@ if (window.LAND) {
   });
 }
 
-/* قيمة الكلوروفيل عند نقطة: undefined = خارج المنطقة، null = لا بيانات */
-function valAt(p, ll) {
+/* سجل الكلوروفيل عند نقطة: undefined = خارج المنطقة، وإلا {v: القيمة أو null, a: العمر بالأيام أو null, d: بيانات الملف} */
+function recAt(p, ll) {
   var d = p.d, b = p.bnd;
   var ny = d.lats.length, nx = d.lons.length;
   var latAsc = d.lats[0] < d.lats[ny - 1];
@@ -324,21 +339,43 @@ function valAt(p, ll) {
   var k = Math.round(f * (ny - 1));
   var i2 = latAsc ? k : ny - 1 - k;
   var j2 = Math.round(g2 * (nx - 1));
-  return d.values[i2][j2];
+  var v = d.values[i2][j2];
+  var a = (d.age && d.age[i2] !== undefined) ? d.age[i2][j2] : null;
+  return {v: v, a: (typeof a === 'number') ? a : null, d: d};
+}
+
+function ageText(a) {
+  if (a === 0) return 'آخر يوم متاح';
+  if (a === 1) return 'قبل يوم';
+  if (a === 2) return 'قبل يومين';
+  return 'قبل ' + a + ' أيام';
+}
+
+function dateMinus(dateStr, days) {
+  var t = new Date(dateStr + 'T00:00:00Z');
+  t.setUTCDate(t.getUTCDate() - days);
+  return t.toISOString().substr(0, 10);
 }
 
 map.on('click', function (e) {
   var txt = '';
   if (chlLayer && map.hasLayer(chlLayer) && data && bnd) {
-    var val;
-    if (chlDz) val = valAt({d: chlDz.d, bnd: chlDz.bnd}, e.latlng);
-    if (val === undefined || val === null) {
-      var v2 = valAt({d: data, bnd: bnd}, e.latlng);
-      if (v2 !== undefined) val = v2;
+    var rec;
+    if (chlDz) rec = recAt({d: chlDz.d, bnd: chlDz.bnd}, e.latlng);
+    if (!rec || rec.v === null || rec.v === undefined) {
+      var r2 = recAt({d: data, bnd: bnd}, e.latlng);
+      if (r2) rec = r2;
     }
-    if (val === undefined) txt = 'خارج منطقة بيانات الكلوروفيل';
-    else if (val === null) txt = 'لا توجد بيانات كلوروفيل هنا (يابسة أو غيوم)';
-    else txt = 'الكلوروفيل: ' + val + ' ملغ/م³';
+    if (!rec) {
+      txt = 'خارج منطقة بيانات الكلوروفيل';
+    } else if (rec.v === null || rec.v === undefined) {
+      txt = 'لا توجد قياسات كلوروفيل هنا' + (data.days ? ' خلال آخر ' + data.days + ' أيام' : '') + ' (غيوم أو يابسة)';
+    } else {
+      txt = 'الكلوروفيل: ' + rec.v + ' ملغ/م³';
+      if (rec.a !== null && rec.d && rec.d.date) {
+        txt += '<br>عمر القياس: ' + ageText(rec.a) + ' (' + dateMinus(rec.d.date, rec.a) + ')';
+      }
+    }
   }
   var popup = L.popup({maxWidth: 270}).setLatLng(e.latlng).setContent((txt || '') + (txt ? '<br>' : '') + 'جاري تحميل المعلومات...').openOn(map);
   Promise.all([getDepth(e.latlng), getSea(e.latlng)]).then(function (res) {
@@ -386,7 +423,9 @@ fetch('chl_latest.json?' + Date.now())
 
     chlLayer = new ChlLayer().addTo(map);
     layersCtl.addOverlay(chlLayer, 'الكلوروفيل');
-    document.getElementById('info').innerHTML = 'الكلوروفيل في البحر المتوسط<br>تاريخ البيانات: ' + d.date;
+    document.getElementById('info').innerHTML =
+      'الكلوروفيل في البحر المتوسط (قياسات حقيقية)<br>آخر يوم: ' + d.date +
+      (d.days ? '<br>مدمج من آخر ' + d.days + ' أيام' : '');
     map.fitBounds([[34.8, -3.0], [38.5, 9.5]]);
     updateUi();
 
