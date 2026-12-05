@@ -281,20 +281,20 @@ fetch('chl_latest.json?' + Date.now())
     /* بدون تنعيم إضافي: القيم الحقيقية تبقى كما هي لتظهر الفروقات قرب الساحل */
     grid = fillCoast(grid, nx, ny, 3);
 
-    /* مدى الألوان تلقائياً حسب البيانات (من 5% إلى 93% من القيم) */
+    /* مدى الألوان تلقائياً حسب البيانات (من 3% إلى 97% من القيم) */
     var vals = [];
     for (var q = 0; q < grid.length; q += 2) { if (grid[q] === grid[q]) vals.push(grid[q]); }
     vals.sort(function (a, b) { return a - b; });
     if (vals.length > 50) {
-      var lo = vals[Math.floor(vals.length * 0.05)];
-      var hi = vals[Math.floor(vals.length * 0.93)];
+      var lo = vals[Math.floor(vals.length * 0.03)];
+      var hi = vals[Math.floor(vals.length * 0.97)];
       LMIN = Math.max(Math.log10(0.02), lo);
       LMAX = Math.min(Math.log10(3), hi);
       /* مدى أدنى حتى لا تتضخم الفروقات الصغيرة جداً */
-      if (LMAX - LMIN < 0.7) {
+      if (LMAX - LMIN < 0.5) {
         var mid = (LMAX + LMIN) / 2;
-        LMIN = mid - 0.35;
-        LMAX = mid + 0.35;
+        LMIN = mid - 0.25;
+        LMAX = mid + 0.25;
       }
     }
     var nm = document.getElementById('nums');
@@ -303,7 +303,7 @@ fetch('chl_latest.json?' + Date.now())
       nm.innerHTML = '<span>' + f2(LMIN) + '</span><span>' + f2((LMIN + LMAX) / 2) + '</span><span>' + f2(LMAX) + '+</span>';
     }
 
-    var scale = Math.max(2, Math.min(4, Math.floor(3000 / nx)));
+    var scale = Math.max(2, Math.min(6, Math.floor(3000 / nx)));
     var W = nx * scale;
     var yTop = merc(maxLat), yBot = merc(minLat);
     var H = Math.round(W * (yTop - yBot) / ((maxLon - minLon) * Math.PI / 180));
