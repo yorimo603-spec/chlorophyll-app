@@ -18,9 +18,11 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/Worl
 });
 
 var chlLayer = null;
-var data = null;
+var data = null;      /* بيانات المتوسط كله (عامة) */
 var bnd = null;
 var chlBig = null;
+var chlDz = null;     /* طبقة الجزائر الدقيقة: {d, bnd, canvas} */
+var genP = null;
 var layersCtl = L.control.layers(null, null, {collapsed: true}).addTo(map);
 document.getElementById('info').textContent = 'جاري التحميل...';
 
@@ -164,6 +166,74 @@ function fillCoast(src, nx, ny, passes) {
   return cur;
 }
 
+/* تحضير البيانات: شبكة log10 + حدود + ملء الساحل */
+function prep(d, passes) {
+  var ny = d.lats.length, nx = d.lons.length;
+  var latAsc = d.lats[0] < d.lats[ny - 1];
+  var minLat = Math.min.apply(null, d.lats), maxLat = Math.max.apply(null, d.lats);
+  var minLon = Math.min.apply(null, d.lons), maxLon = Math.max.apply(null, d.lons);
+  var grid = new Float32Array(nx * ny);
+  for (var r = 0; r < ny; r++) {
+    var di = latAsc ? ny - 1 - r : r;
+    for (var c = 0; c < nx; c++) {
+      var v = d.values[di][c];
+      grid[r * nx + c] = (v === null || v === undefined || v <= 0) ? NaN : Math.log10(v);
+    }
+  }
+  grid = fillCoast(grid, nx, ny, passes);
+  return {
+    d: d, nx: nx, ny: ny, grid: grid,
+    bnd: {minLat: minLat, maxLat: maxLat, minLon: minLon, maxLon: maxLon}
+  };
+}
+
+/* رسم الشبكة في canvas كبير (بإسقاط ميركاتور) */
+function render(p, scale) {
+  var nx = p.nx, ny = p.ny, grid = p.grid, b = p.bnd;
+  var W = nx * scale;
+  var yTop = merc(b.maxLat), yBot = merc(b.minLat);
+  var H = Math.round(W * (yTop - yBot) / ((b.maxLon - b.minLon) * Math.PI / 180));
+  var big = document.createElement('canvas');
+  big.width = W; big.height = H;
+  var bctx = big.getContext('2d');
+  var img = bctx.createImageData(W, H);
+
+  for (var y = 0; y < H; y++) {
+    var ym = yTop - (y + 0.5) / H * (yTop - yBot);
+    var lat = invMerc(ym);
+    var fy = (b.maxLat - lat) / (b.maxLat - b.minLat) * (ny - 1);
+    var y0 = Math.floor(fy), ty = fy - y0;
+    for (var x = 0; x < W; x++) {
+      var fx = (x + 0.5) / W * (nx - 1);
+      var x0 = Math.floor(fx), tx = fx - x0;
+      var sum = 0, wsum = 0;
+      for (var dy = 0; dy < 2; dy++) {
+        var yy = y0 + dy;
+        if (yy < 0 || yy >= ny) continue;
+        for (var dx = 0; dx < 2; dx++) {
+          var xx = x0 + dx;
+          if (xx < 0 || xx >= nx) continue;
+          var g = grid[yy * nx + xx];
+          if (g !== g) continue;
+          var w = (dx ? tx : 1 - tx) * (dy ? ty : 1 - ty);
+          sum += g * w; wsum += w;
+        }
+      }
+      if (wsum < 0.5) continue;
+      var t = (sum / wsum - LMIN) / (LMAX - LMIN);
+      t = Math.max(0, Math.min(0.9999, t));
+      var col2 = colorAt(t);
+      var pp = (y * W + x) * 4;
+      img.data[pp] = col2[0];
+      img.data[pp + 1] = col2[1];
+      img.data[pp + 2] = col2[2];
+      img.data[pp + 3] = 215;
+    }
+  }
+  bctx.putImageData(img, 0, 0);
+  return big;
+}
+
 /* طبقة الكلوروفيل: canvas يُعاد رسمه ويُقصّ عند الساحل الحقيقي */
 var ChlLayer = L.Layer.extend({
   onAdd: function (m) {
@@ -190,6 +260,22 @@ var ChlLayer = L.Layer.extend({
   _hide: function () {
     this._c.style.visibility = 'hidden';
   },
+  _img: function (x, m, W, H, canvas, b) {
+    var nw = m.latLngToContainerPoint([b.maxLat, b.minLon]);
+    var se = m.latLngToContainerPoint([b.minLat, b.maxLon]);
+    var dw = se.x - nw.x, dh = se.y - nw.y;
+    if (!(dw > 0 && dh > 0)) return;
+    var u0 = Math.max(0, (0 - nw.x) / dw), u1 = Math.min(1, (W - nw.x) / dw);
+    var v0 = Math.max(0, (0 - nw.y) / dh), v1 = Math.min(1, (H - nw.y) / dh);
+    if (u1 > u0 && v1 > v0) {
+      x.imageSmoothingEnabled = true;
+      x.drawImage(canvas,
+        u0 * canvas.width, v0 * canvas.height,
+        (u1 - u0) * canvas.width, (v1 - v0) * canvas.height,
+        nw.x + u0 * dw, nw.y + v0 * dh,
+        (u1 - u0) * dw, (v1 - v0) * dh);
+    }
+  },
   _draw: function () {
     var m = this._map;
     if (!m || !chlBig || !bnd) return;
@@ -204,21 +290,18 @@ var ChlLayer = L.Layer.extend({
     x.setTransform(dpr, 0, 0, dpr, 0, 0);
     x.clearRect(0, 0, W, H);
 
-    var nw = m.latLngToContainerPoint([bnd.maxLat, bnd.minLon]);
-    var se = m.latLngToContainerPoint([bnd.minLat, bnd.maxLon]);
-    var dw = se.x - nw.x, dh = se.y - nw.y;
-    if (dw > 0 && dh > 0) {
-      var u0 = Math.max(0, (0 - nw.x) / dw), u1 = Math.min(1, (W - nw.x) / dw);
-      var v0 = Math.max(0, (0 - nw.y) / dh), v1 = Math.min(1, (H - nw.y) / dh);
-      if (u1 > u0 && v1 > v0) {
-        x.imageSmoothingEnabled = true;
-        x.drawImage(chlBig,
-          u0 * chlBig.width, v0 * chlBig.height,
-          (u1 - u0) * chlBig.width, (v1 - v0) * chlBig.height,
-          nw.x + u0 * dw, nw.y + v0 * dh,
-          (u1 - u0) * dw, (v1 - v0) * dh);
-      }
+    /* 1) الطبقة العامة (المتوسط كله) */
+    this._img(x, m, W, H, chlBig, bnd);
+
+    /* 2) طبقة الجزائر الدقيقة فوقها (نمسح المستطيل أولاً حتى لا تتضاعف العتامة) */
+    if (chlDz) {
+      var b2 = chlDz.bnd;
+      var p1 = m.latLngToContainerPoint([b2.maxLat, b2.minLon]);
+      var p2 = m.latLngToContainerPoint([b2.minLat, b2.maxLon]);
+      x.clearRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
+      this._img(x, m, W, H, chlDz.canvas, b2);
     }
+
     if (window.LAND && LAND.ready()) LAND.clip(x, m, W, H);
     c.style.visibility = 'visible';
   }
@@ -230,22 +313,32 @@ if (window.LAND) {
   });
 }
 
+/* قيمة الكلوروفيل عند نقطة: undefined = خارج المنطقة، null = لا بيانات */
+function valAt(p, ll) {
+  var d = p.d, b = p.bnd;
+  var ny = d.lats.length, nx = d.lons.length;
+  var latAsc = d.lats[0] < d.lats[ny - 1];
+  var f = (ll.lat - b.minLat) / (b.maxLat - b.minLat);
+  var g2 = (ll.lng - b.minLon) / (b.maxLon - b.minLon);
+  if (f < 0 || f > 1 || g2 < 0 || g2 > 1) return undefined;
+  var k = Math.round(f * (ny - 1));
+  var i2 = latAsc ? k : ny - 1 - k;
+  var j2 = Math.round(g2 * (nx - 1));
+  return d.values[i2][j2];
+}
+
 map.on('click', function (e) {
   var txt = '';
   if (chlLayer && map.hasLayer(chlLayer) && data && bnd) {
-    var d = data;
-    var ny = d.lats.length, nx = d.lons.length;
-    var latAsc = d.lats[0] < d.lats[ny - 1];
-    var f = (e.latlng.lat - bnd.minLat) / (bnd.maxLat - bnd.minLat);
-    var g2 = (e.latlng.lng - bnd.minLon) / (bnd.maxLon - bnd.minLon);
-    txt = 'خارج منطقة بيانات الكلوروفيل';
-    if (f >= 0 && f <= 1 && g2 >= 0 && g2 <= 1) {
-      var k = Math.round(f * (ny - 1));
-      var i2 = latAsc ? k : ny - 1 - k;
-      var j2 = Math.round(g2 * (nx - 1));
-      var val = d.values[i2][j2];
-      txt = (val === null) ? 'لا توجد بيانات كلوروفيل هنا (يابسة أو غيوم)' : 'الكلوروفيل: ' + val + ' ملغ/م³';
+    var val;
+    if (chlDz) val = valAt({d: chlDz.d, bnd: chlDz.bnd}, e.latlng);
+    if (val === undefined || val === null) {
+      var v2 = valAt({d: data, bnd: bnd}, e.latlng);
+      if (v2 !== undefined) val = v2;
     }
+    if (val === undefined) txt = 'خارج منطقة بيانات الكلوروفيل';
+    else if (val === null) txt = 'لا توجد بيانات كلوروفيل هنا (يابسة أو غيوم)';
+    else txt = 'الكلوروفيل: ' + val + ' ملغ/م³';
   }
   var popup = L.popup({maxWidth: 270}).setLatLng(e.latlng).setContent((txt || '') + (txt ? '<br>' : '') + 'جاري تحميل المعلومات...').openOn(map);
   Promise.all([getDepth(e.latlng), getSea(e.latlng)]).then(function (res) {
@@ -263,23 +356,10 @@ fetch('chl_latest.json?' + Date.now())
   .then(function (r) { return r.json(); })
   .then(function (d) {
     data = d;
-    var ny = d.lats.length, nx = d.lons.length;
-    var latAsc = d.lats[0] < d.lats[ny - 1];
-    var minLat = Math.min.apply(null, d.lats), maxLat = Math.max.apply(null, d.lats);
-    var minLon = Math.min.apply(null, d.lons), maxLon = Math.max.apply(null, d.lons);
-    bnd = {minLat: minLat, maxLat: maxLat, minLon: minLon, maxLon: maxLon};
-
-    var grid = new Float32Array(nx * ny);
-    for (var r = 0; r < ny; r++) {
-      var di = latAsc ? ny - 1 - r : r;
-      for (var c = 0; c < nx; c++) {
-        var v = d.values[di][c];
-        grid[r * nx + c] = (v === null || v === undefined || v <= 0) ? NaN : Math.log10(v);
-      }
-    }
-
-    /* بدون تنعيم إضافي: القيم الحقيقية تبقى كما هي لتظهر الفروقات قرب الساحل */
-    grid = fillCoast(grid, nx, ny, 3);
+    var p = prep(d, 3);
+    genP = p;
+    bnd = p.bnd;
+    var nx = p.nx, grid = p.grid;
 
     /* مدى الألوان تلقائياً حسب البيانات (من 3% إلى 97% من القيم) */
     var vals = [];
@@ -290,7 +370,6 @@ fetch('chl_latest.json?' + Date.now())
       var hi = vals[Math.floor(vals.length * 0.97)];
       LMIN = Math.max(Math.log10(0.02), lo);
       LMAX = Math.min(Math.log10(3), hi);
-      /* مدى أدنى حتى لا تتضخم الفروقات الصغيرة جداً */
       if (LMAX - LMIN < 0.5) {
         var mid = (LMAX + LMIN) / 2;
         LMIN = mid - 0.25;
@@ -303,55 +382,27 @@ fetch('chl_latest.json?' + Date.now())
       nm.innerHTML = '<span>' + f2(LMIN) + '</span><span>' + f2((LMIN + LMAX) / 2) + '</span><span>' + f2(LMAX) + '+</span>';
     }
 
-    var scale = Math.max(2, Math.min(6, Math.floor(3000 / nx)));
-    var W = nx * scale;
-    var yTop = merc(maxLat), yBot = merc(minLat);
-    var H = Math.round(W * (yTop - yBot) / ((maxLon - minLon) * Math.PI / 180));
-    var big = document.createElement('canvas');
-    big.width = W; big.height = H;
-    var bctx = big.getContext('2d');
-    var img = bctx.createImageData(W, H);
-
-    for (var y = 0; y < H; y++) {
-      var ym = yTop - (y + 0.5) / H * (yTop - yBot);
-      var lat = invMerc(ym);
-      var fy = (maxLat - lat) / (maxLat - minLat) * (ny - 1);
-      var y0 = Math.floor(fy), ty = fy - y0;
-      for (var x = 0; x < W; x++) {
-        var fx = (x + 0.5) / W * (nx - 1);
-        var x0 = Math.floor(fx), tx = fx - x0;
-        var sum = 0, wsum = 0;
-        for (var dy = 0; dy < 2; dy++) {
-          var yy = y0 + dy;
-          if (yy < 0 || yy >= ny) continue;
-          for (var dx = 0; dx < 2; dx++) {
-            var xx = x0 + dx;
-            if (xx < 0 || xx >= nx) continue;
-            var g = grid[yy * nx + xx];
-            if (g !== g) continue;
-            var w = (dx ? tx : 1 - tx) * (dy ? ty : 1 - ty);
-            sum += g * w; wsum += w;
-          }
-        }
-        if (wsum < 0.5) continue;
-        var t = (sum / wsum - LMIN) / (LMAX - LMIN);
-        t = Math.max(0, Math.min(0.9999, t));
-        var col2 = colorAt(t);
-        var p = (y * W + x) * 4;
-        img.data[p] = col2[0];
-        img.data[p + 1] = col2[1];
-        img.data[p + 2] = col2[2];
-        img.data[p + 3] = 215;
-      }
-    }
-    bctx.putImageData(img, 0, 0);
-    chlBig = big;
+    chlBig = render(p, Math.max(2, Math.min(6, Math.floor(3000 / nx))));
 
     chlLayer = new ChlLayer().addTo(map);
     layersCtl.addOverlay(chlLayer, 'الكلوروفيل');
     document.getElementById('info').innerHTML = 'الكلوروفيل في البحر المتوسط<br>تاريخ البيانات: ' + d.date;
     map.fitBounds([[34.8, -3.0], [38.5, 9.5]]);
     updateUi();
+
+    /* طبقة الجزائر الدقيقة (اختيارية: إن فشل تحميلها تبقى الطبقة العامة) */
+    fetch('chl_dz.json?' + Date.now())
+      .then(function (r) { return r.json(); })
+      .then(function (d2) {
+        var p2 = prep(d2, 4);
+        chlDz = {
+          d: d2,
+          bnd: p2.bnd,
+          canvas: render(p2, Math.max(3, Math.min(6, Math.floor(4000 / p2.nx))))
+        };
+        if (chlLayer && map.hasLayer(chlLayer)) chlLayer._draw();
+      })
+      .catch(function () {});
   })
   .catch(function () {
     document.getElementById('info').textContent = 'تعذر تحميل بيانات الكلوروفيل';
