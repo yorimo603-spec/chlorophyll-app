@@ -1,4 +1,6 @@
-# Download chlorophyll for the whole Mediterranean and save the newest day as a light JSON file.
+# Download chlorophyll for the whole Mediterranean and save the newest day as light JSON files.
+# 1) docs/chl_latest.json : whole Mediterranean (blocks of 4x4, light)
+# 2) docs/chl_dz.json     : Algeria only, full resolution (no averaging)
 import os
 import json
 import datetime
@@ -15,6 +17,10 @@ LAT_MIN, LAT_MAX = 30.5, 45.5
 OUT_DIR = "data_raw"
 OUT_FILE = "chl_med.nc"
 BLOCK = 4  # average blocks of 4x4 points (keeps coast cells, makes the file light)
+
+# Algeria box (full resolution)
+DZ_LON_MIN, DZ_LON_MAX = -2.4, 8.8
+DZ_LAT_MIN, DZ_LAT_MAX = 34.9, 37.6
 
 username = os.environ["COPERNICUS_USERNAME"]
 password = os.environ["COPERNICUS_PASSWORD"]
@@ -52,14 +58,29 @@ tdim, ydim, xdim = chl.dims
 print("Days downloaded:", [str(t)[:10] for t in ds[tdim].values])
 print("CHL min / max:", float(chl.min()), float(chl.max()))
 
-day = chl.isel({tdim: -1})
-day = day.coarsen({ydim: BLOCK, xdim: BLOCK}, boundary="trim").mean()
+full = chl.isel({tdim: -1})
 date = str(ds[tdim].values[-1])[:10]
-lats = [round(float(v), 4) for v in day[ydim].values]
-lons = [round(float(v), 4) for v in day[xdim].values]
-values = [[None if np.isnan(v) else round(float(v), 3) for v in row] for row in day.values]
-
 os.makedirs("docs", exist_ok=True)
-with open("docs/chl_latest.json", "w") as f:
-    json.dump({"date": date, "lats": lats, "lons": lons, "values": values}, f, separators=(",", ":"))
-print("Saved docs/chl_latest.json for", date, "size MB:", round(os.path.getsize("docs/chl_latest.json") / 1e6, 2))
+
+
+def to_json(arr, path):
+    lats = [round(float(v), 4) for v in arr[ydim].values]
+    lons = [round(float(v), 4) for v in arr[xdim].values]
+    values = [[None if np.isnan(v) else round(float(v), 3) for v in row] for row in arr.values]
+    with open(path, "w") as f:
+        json.dump({"date": date, "lats": lats, "lons": lons, "values": values}, f, separators=(",", ":"))
+    print("Saved", path, "for", date, "grid", len(lats), "x", len(lons),
+          "size MB:", round(os.path.getsize(path) / 1e6, 2))
+
+
+# 1) whole Mediterranean (light)
+day = full.coarsen({ydim: BLOCK, xdim: BLOCK}, boundary="trim").mean()
+to_json(day, "docs/chl_latest.json")
+
+# 2) Algeria only, full resolution
+lat_asc = float(full[ydim].values[0]) < float(full[ydim].values[-1])
+lon_asc = float(full[xdim].values[0]) < float(full[xdim].values[-1])
+ysl = slice(DZ_LAT_MIN, DZ_LAT_MAX) if lat_asc else slice(DZ_LAT_MAX, DZ_LAT_MIN)
+xsl = slice(DZ_LON_MIN, DZ_LON_MAX) if lon_asc else slice(DZ_LON_MAX, DZ_LON_MIN)
+dz = full.sel({ydim: ysl, xdim: xsl})
+to_json(dz, "docs/chl_dz.json")
