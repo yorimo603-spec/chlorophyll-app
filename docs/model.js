@@ -1,6 +1,8 @@
 (function(){
-var D=document,mode='real',day=0,idx=null,dcache={},mlayer=null,rng=null,curPrep=null;
-var NOTE='تقدير من نموذج Copernicus (دقة ~4 كم) — ليس قياساً حقيقياً';
+var D=document,mode='real',day=0,idx=null,dcache={},mlayer=null,rng=null,curPrep=null,curLines=null;
+var LEVELS=[0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,1.5,2];
+var KEY={0.2:1,0.5:1,1:1};
+var NOTE='تقدير من نموذج Copernicus (دقة ~4 كم) — ليس قياساً حقيقياً. الخطوط البيضاء = خطوط تساوي التركيز (السميكة: 0.2 و0.5 و1.0 ملغ/م³)';
 var st=D.createElement('style');
 st.textContent='#mpanel{bottom:88px;left:50%;transform:translateX(-50%);width:calc(100vw - 16px);max-width:560px;box-sizing:border-box;display:none;direction:rtl;text-align:center}#mpanel button{border:0;border-radius:8px;padding:7px 10px;margin:2px;font-size:13px;background:#e5e7eb;color:#111}#mpanel button.on{background:#0b63d6;color:#fff}#mdays{display:flex;direction:ltr;gap:3px;justify-content:center;margin-top:4px}#mdays button{flex:1;min-width:0;margin:0;padding:7px 2px;font-size:12px}#mbar{height:10px;border-radius:4px;margin:6px auto 0;width:180px}#mnums{display:flex;justify-content:space-between;direction:ltr;font-size:11px;width:180px;margin:2px auto 0}#mnote{font-size:11px;color:#555;margin-top:4px}';
 D.head.appendChild(st);
@@ -8,6 +10,8 @@ var p=D.createElement('div');p.id='mpanel';p.className='box';
 p.innerHTML='<div><button id="mReal">📡 قياسات حقيقية</button><button id="mMod">🔮 تقدير النموذج</button><button id="mFit">🎯 تكبير الفروق</button></div><div id="mdays"></div><div id="mleg"><div id="mbar"></div><div id="mnums"></div></div><div id="mnote"></div>';
 D.body.appendChild(p);
 
+function mx(lon){return (lon+180)/360;}
+function my(lat){var s=Math.sin(lat*Math.PI/180);s=Math.max(-0.9999,Math.min(0.9999,s));return 0.5-Math.log((1+s)/(1-s))/(4*Math.PI);}
 function chlOn(){return !!(window.chlLayer&&map.hasLayer(chlLayer));}
 function isBtn(id){var b=D.getElementById(id);return !!(b&&b.className==='on');}
 function other(){return !!((window.TEMP&&TEMP.isOn())||isBtn('fbCur')||isBtn('fbWav'));}
@@ -28,9 +32,45 @@ if(g===g)v.push(g);
 }}}
 if(v.length<30)return [LMIN,LMAX];
 v.sort(function(x,y){return x-y;});
-var a=v[Math.floor(v.length*0.05)],z=v[Math.floor(v.length*0.95)];
-if(z-a<0.3){var mid=(a+z)/2;a=mid-0.15;z=mid+0.15;}
+var a=v[Math.floor(v.length*0.03)],z=v[Math.floor(v.length*0.97)];
+if(z-a<0.25){var mid=(a+z)/2;a=mid-0.125;z=mid+0.125;}
 return [a,z];
+}
+
+var ex=0,ey=0;
+function edge(e,c,r,a,b2,c2,d,L0){
+if(e===0){ex=c+(L0-a)/(b2-a);ey=r;}
+else if(e===1){ex=c+1;ey=r+(L0-b2)/(c2-b2);}
+else if(e===2){ex=c+(L0-d)/(c2-d);ey=r+1;}
+else{ex=c;ey=r+(L0-a)/(d-a);}
+}
+
+function buildLines(pr){
+var g=pr.grid,nx=pr.nx,ny=pr.ny,b=pr.bnd,dLon=b.maxLon-b.minLon,dLat=b.maxLat-b.minLat;
+var rowY=new Float64Array(ny);
+for(var r0=0;r0<ny;r0++)rowY[r0]=my(b.maxLat-r0/(ny-1)*dLat);
+var TB=[null,[3,2],[2,1],[3,1],[0,1],[3,0,2,1],[0,2],[3,0],[3,0],[0,2],[0,1,3,2],[0,1],[3,1],[2,1],[3,2]];
+function wx(x){return (b.minLon+x/(nx-1)*dLon+180)/360;}
+function wy(y){var yf=Math.floor(y);if(yf>ny-2)yf=ny-2;if(yf<0)yf=0;return rowY[yf]+(y-yf)*(rowY[yf+1]-rowY[yf]);}
+var res=[];
+for(var li=0;li<LEVELS.length;li++){
+var L0=Math.log10(LEVELS[li]),arr=[];
+for(var r=0;r<ny-1;r++){
+for(var c=0;c<nx-1;c++){
+var a=g[r*nx+c],bb=g[r*nx+c+1],cc=g[(r+1)*nx+c+1],d=g[(r+1)*nx+c];
+if(a!==a||bb!==bb||cc!==cc||d!==d)continue;
+var k=(a>L0?8:0)|(bb>L0?4:0)|(cc>L0?2:0)|(d>L0?1:0);
+if(k===0||k===15)continue;
+var t=TB[k];
+for(var q=0;q<t.length;q+=2){
+edge(t[q],c,r,a,bb,cc,d,L0);var x1=ex,y1=ey;
+edge(t[q+1],c,r,a,bb,cc,d,L0);var x2=ex,y2=ey;
+arr.push(wx(x1),wy(y1),wx(x2),wy(y2));
+}}}
+var key=!!KEY[LEVELS[li]];
+res.push({w:key?1.6:0.8,al:key?0.85:0.5,s:new Float64Array(arr)});
+}
+return res;
 }
 
 function fmt(l){var v=Math.pow(10,l);return v<1?v.toFixed(2):v.toFixed(1);}
@@ -61,6 +101,21 @@ L.DomUtil.setPosition(c,m.containerPointToLayerPoint([0,0]));
 x.setTransform(dpr,0,0,dpr,0,0);
 x.clearRect(0,0,W,H);
 this._img(x,m,W,H,this._cv,this._b);
+if(curLines){
+var zs=256*Math.pow(2,m.getZoom()),tl=m.containerPointToLatLng([0,0]);
+var ox=mx(tl.lng)*zs,oy=my(tl.lat)*zs;
+x.lineJoin='round';x.lineCap='round';
+for(var li=0;li<curLines.length;li++){
+var Ln=curLines[li],s=Ln.s;
+x.beginPath();
+for(var i=0;i<s.length;i+=4){
+var x1=s[i]*zs-ox,y1=s[i+1]*zs-oy,x2=s[i+2]*zs-ox,y2=s[i+3]*zs-oy;
+if((x1<-10&&x2<-10)||(x1>W+10&&x2>W+10)||(y1<-10&&y2<-10)||(y1>H+10&&y2>H+10))continue;
+x.moveTo(x1,y1);x.lineTo(x2,y2);
+}
+x.strokeStyle='rgba(255,255,255,'+Ln.al+')';x.lineWidth=Ln.w;x.stroke();
+}
+}
 if(window.LAND&&LAND.ready())LAND.clip(x,m,W,H);
 c.style.visibility='visible';
 }
@@ -84,6 +139,7 @@ var pr=prep(d,2);
 curPrep=pr;
 if(!rng)rng=calcRange(pr);
 var cv=rend(pr);
+curLines=buildLines(pr);
 if(!mlayer)mlayer=makeLayer();
 mlayer.set(cv,pr.bnd);
 if(!map.hasLayer(mlayer))mlayer.addTo(map);
