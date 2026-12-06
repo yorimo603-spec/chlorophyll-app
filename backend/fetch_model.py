@@ -6,7 +6,7 @@ import copernicusmarine as cm
 
 DS = 'cmems_mod_med_bgc-pft_anfc_4.2km_P1D-m'
 DAYS = 7
-STEP = 2
+STEP = 1
 
 U = os.environ.get('COPERNICUS_USERNAME')
 P = os.environ.get('COPERNICUS_PASSWORD')
