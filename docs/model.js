@@ -1,8 +1,12 @@
 (function(){
 var D=document,mode='real',day=0,idx=null,dcache={},mlayer=null,rng=null,curPrep=null,curLines=null;
-var LEVELS=[0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,1.5,2];
-var KEY={0.2:1,0.5:1,1:1};
-var NOTE='تقدير من نموذج Copernicus (دقة ~4 كم) — ليس قياساً حقيقياً. الخطوط البيضاء = خطوط تساوي التركيز (السميكة: 0.2 و0.5 و1.0 ملغ/م³)';
+var NL=16;
+var NOTE0='تقدير من نموذج Copernicus (دقة ~4 كم) — ليس قياساً حقيقياً';
+function noteText(){
+if(!rng)return NOTE0;
+var pc=Math.max(1,Math.round((Math.pow(10,(rng[1]-rng[0])/NL)-1)*100));
+return NOTE0+' — كل خط رفيع ≈ تغيّر '+pc+'٪ في التركيز';
+}
 var st=D.createElement('style');
 st.textContent='#mpanel{bottom:88px;left:50%;transform:translateX(-50%);width:calc(100vw - 16px);max-width:560px;box-sizing:border-box;display:none;direction:rtl;text-align:center}#mpanel button{border:0;border-radius:8px;padding:7px 10px;margin:2px;font-size:13px;background:#e5e7eb;color:#111}#mpanel button.on{background:#0b63d6;color:#fff}#mdays{display:flex;direction:ltr;gap:3px;justify-content:center;margin-top:4px}#mdays button{flex:1;min-width:0;margin:0;padding:7px 2px;font-size:12px}#mbar{height:10px;border-radius:4px;margin:6px auto 0;width:180px}#mnums{display:flex;justify-content:space-between;direction:ltr;font-size:11px;width:180px;margin:2px auto 0}#mnote{font-size:11px;color:#555;margin-top:4px}';
 D.head.appendChild(st);
@@ -45,7 +49,7 @@ else if(e===2){ex=c+(L0-d)/(c2-d);ey=r+1;}
 else{ex=c;ey=r+(L0-a)/(d-a);}
 }
 
-function buildLines(pr){
+function buildLines(pr,rg){
 var g=pr.grid,nx=pr.nx,ny=pr.ny,b=pr.bnd,dLon=b.maxLon-b.minLon,dLat=b.maxLat-b.minLat;
 var rowY=new Float64Array(ny);
 for(var r0=0;r0<ny;r0++)rowY[r0]=my(b.maxLat-r0/(ny-1)*dLat);
@@ -53,8 +57,8 @@ var TB=[null,[3,2],[2,1],[3,1],[0,1],[3,0,2,1],[0,2],[3,0],[3,0],[0,2],[0,1,3,2]
 function wx(x){return (b.minLon+x/(nx-1)*dLon+180)/360;}
 function wy(y){var yf=Math.floor(y);if(yf>ny-2)yf=ny-2;if(yf<0)yf=0;return rowY[yf]+(y-yf)*(rowY[yf+1]-rowY[yf]);}
 var res=[];
-for(var li=0;li<LEVELS.length;li++){
-var L0=Math.log10(LEVELS[li]),arr=[];
+for(var li=-3;li<=NL+3;li++){
+var L0=rg[0]+li/NL*(rg[1]-rg[0]),arr=[];
 for(var r=0;r<ny-1;r++){
 for(var c=0;c<nx-1;c++){
 var a=g[r*nx+c],bb=g[r*nx+c+1],cc=g[(r+1)*nx+c+1],d=g[(r+1)*nx+c];
@@ -67,8 +71,8 @@ edge(t[q],c,r,a,bb,cc,d,L0);var x1=ex,y1=ey;
 edge(t[q+1],c,r,a,bb,cc,d,L0);var x2=ex,y2=ey;
 arr.push(wx(x1),wy(y1),wx(x2),wy(y2));
 }}}
-var key=!!KEY[LEVELS[li]];
-res.push({w:key?1.6:0.8,al:key?0.85:0.5,s:new Float64Array(arr)});
+var major=(((li%4)+4)%4===0);
+res.push({w:major?0.9:0.45,al:major?0.6:0.3,s:new Float64Array(arr)});
 }
 return res;
 }
@@ -139,12 +143,12 @@ var pr=prep(d,2);
 curPrep=pr;
 if(!rng)rng=calcRange(pr);
 var cv=rend(pr);
-curLines=buildLines(pr);
+curLines=buildLines(pr,rng);
 if(!mlayer)mlayer=makeLayer();
 mlayer.set(cv,pr.bnd);
 if(!map.hasLayer(mlayer))mlayer.addTo(map);
 leg();
-note.textContent=NOTE;
+note.textContent=noteText();
 },30);
 }).catch(function(){note.textContent='تعذر تحميل بيانات النموذج';});
 }
@@ -155,7 +159,7 @@ D.getElementById('mMod').className=mode==='model'?'on':'';
 D.getElementById('mFit').style.display=mode==='model'?'inline-block':'none';
 D.getElementById('mdays').style.display=mode==='model'?'flex':'none';
 D.getElementById('mleg').style.display=mode==='model'?'block':'none';
-D.getElementById('mnote').textContent=mode==='model'?NOTE:'';
+D.getElementById('mnote').textContent=mode==='model'?noteText():'';
 var bs=D.getElementById('mdays').children;
 for(var i=0;i<bs.length;i++)bs[i].className=(i===day)?'on':'';
 if(mode==='model')leg();
