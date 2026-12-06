@@ -1,5 +1,5 @@
 (function(){
-var D=document,mode='real',day=0,idx=null,dcache={},mlayer=null,rng=null,curPrep=null,curLines=null;
+var D=document,mode='real',day=0,idx=null,dcache={},mlayer=null,rng=null,curLines=null;
 var NL=16;
 var NOTE0='تقدير من نموذج Copernicus (دقة ~4 كم) — ليس قياساً حقيقياً';
 function noteText(){
@@ -11,7 +11,7 @@ var st=D.createElement('style');
 st.textContent='#mpanel{bottom:88px;left:50%;transform:translateX(-50%);width:calc(100vw - 16px);max-width:560px;box-sizing:border-box;display:none;direction:rtl;text-align:center}#mpanel button{border:0;border-radius:8px;padding:7px 10px;margin:2px;font-size:13px;background:#e5e7eb;color:#111}#mpanel button.on{background:#0b63d6;color:#fff}#mdays{display:flex;direction:ltr;gap:3px;justify-content:center;margin-top:4px}#mdays button{flex:1;min-width:0;margin:0;padding:7px 2px;font-size:12px}#mbar{height:10px;border-radius:4px;margin:6px auto 0;width:180px}#mnums{display:flex;justify-content:space-between;direction:ltr;font-size:11px;width:180px;margin:2px auto 0}#mnote{font-size:11px;color:#555;margin-top:4px}';
 D.head.appendChild(st);
 var p=D.createElement('div');p.id='mpanel';p.className='box';
-p.innerHTML='<div><button id="mReal">📡 قياسات حقيقية</button><button id="mMod">🔮 تقدير النموذج</button><button id="mFit">🎯 تكبير الفروق</button></div><div id="mdays"></div><div id="mleg"><div id="mbar"></div><div id="mnums"></div></div><div id="mnote"></div>';
+p.innerHTML='<div><button id="mReal">📡 قياسات حقيقية</button><button id="mMod">🔮 تقدير النموذج</button></div><div id="mdays"></div><div id="mleg"><div id="mbar"></div><div id="mnums"></div></div><div id="mnote"></div>';
 D.body.appendChild(p);
 
 function mx(lon){return (lon+180)/360;}
@@ -140,7 +140,6 @@ if(mode!=='model'||day!==k)return;
 setTimeout(function(){
 if(mode!=='model'||day!==k)return;
 var pr=prep(d,2);
-curPrep=pr;
 if(!rng)rng=calcRange(pr);
 var cv=rend(pr);
 curLines=buildLines(pr,rng);
@@ -156,7 +155,6 @@ note.textContent=noteText();
 function ui(){
 D.getElementById('mReal').className=mode==='real'?'on':'';
 D.getElementById('mMod').className=mode==='model'?'on':'';
-D.getElementById('mFit').style.display=mode==='model'?'inline-block':'none';
 D.getElementById('mdays').style.display=mode==='model'?'flex':'none';
 D.getElementById('mleg').style.display=mode==='model'?'block':'none';
 D.getElementById('mnote').textContent=mode==='model'?noteText():'';
@@ -178,6 +176,7 @@ box.appendChild(b);
 function setModel(){
 if(!idx)return;
 mode='model';
+rng=null;
 if(chlOn())map.removeLayer(chlLayer);
 ui();show(day);
 }
@@ -189,11 +188,6 @@ ui();
 }
 D.getElementById('mReal').onclick=setReal;
 D.getElementById('mMod').onclick=setModel;
-D.getElementById('mFit').onclick=function(){
-if(!curPrep)return;
-rng=calcRange(curPrep);
-show(day);
-};
 
 if(window.LAND){LAND.load(function(){if(mlayer&&map.hasLayer(mlayer))mlayer._draw();});}
 
