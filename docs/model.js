@@ -1,5 +1,5 @@
 (function(){
-var D=document,mode='real',day=0,idx=null,dcache={},mlayer=null,rng=null,curLines=null;
+var D=document,mode='real',day=0,idx=null,dcache={},mlayer=null,rng=null,curLines=null,curPr=null,timer=null;
 var NL=16;
 var NOTE0='تقدير من نموذج Copernicus (دقة ~4 كم) — ليس قياساً حقيقياً';
 function noteText(){
@@ -127,6 +127,16 @@ c.style.visibility='visible';
 return new ML();
 }
 
+function draw(pr){
+var cv=rend(pr);
+curLines=buildLines(pr,rng);
+if(!mlayer)mlayer=makeLayer();
+mlayer.set(cv,pr.bnd);
+if(!map.hasLayer(mlayer))mlayer.addTo(map);
+leg();
+D.getElementById('mnote').textContent=noteText();
+}
+
 function getData(k){
 if(dcache[k])return Promise.resolve(dcache[k]);
 return fetch('model_'+k+'.json?t='+encodeURIComponent(idx.updated)).then(function(r){return r.json();}).then(function(d){dcache[k]=d;return d;});
@@ -140,14 +150,9 @@ if(mode!=='model'||day!==k)return;
 setTimeout(function(){
 if(mode!=='model'||day!==k)return;
 var pr=prep(d,2);
-if(!rng)rng=calcRange(pr);
-var cv=rend(pr);
-curLines=buildLines(pr,rng);
-if(!mlayer)mlayer=makeLayer();
-mlayer.set(cv,pr.bnd);
-if(!map.hasLayer(mlayer))mlayer.addTo(map);
-leg();
-note.textContent=noteText();
+curPr=pr;
+rng=calcRange(pr);
+draw(pr);
 },30);
 }).catch(function(){note.textContent='تعذر تحميل بيانات النموذج';});
 }
@@ -176,7 +181,7 @@ box.appendChild(b);
 function setModel(){
 if(!idx)return;
 mode='model';
-rng=null;
+rng=null;curPr=null;
 if(chlOn())map.removeLayer(chlLayer);
 ui();show(day);
 }
@@ -188,6 +193,18 @@ ui();
 }
 D.getElementById('mReal').onclick=setReal;
 D.getElementById('mMod').onclick=setModel;
+
+if(typeof map!=='undefined'){
+map.on('moveend',function(){
+if(mode!=='model'||!curPr)return;
+clearTimeout(timer);
+timer=setTimeout(function(){
+if(mode!=='model'||!curPr||!rng)return;
+var nr=calcRange(curPr);
+if(Math.abs(nr[0]-rng[0])>0.04||Math.abs(nr[1]-rng[1])>0.04){rng=nr;draw(curPr);}
+},500);
+});
+}
 
 if(window.LAND){LAND.load(function(){if(mlayer&&map.hasLayer(mlayer))mlayer._draw();});}
 
