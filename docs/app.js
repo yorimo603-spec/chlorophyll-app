@@ -96,13 +96,26 @@ map.on('overlayadd', function (e) {
 });
 map.on('overlayremove', updateUi);
 
-/* ===== الكلوروفيل ===== */
+/* ===== الكلوروفيل (ألوان مثل TimeZero) ===== */
 var STOPS = [
-  [0.00, [45, 20, 140]], [0.15, [20, 70, 220]], [0.30, [0, 170, 255]],
-  [0.45, [0, 225, 170]], [0.60, [110, 235, 60]], [0.75, [255, 235, 0]],
-  [0.88, [255, 110, 0]], [1.00, [200, 0, 40]]
+  [0.00, [8, 8, 110]],
+  [0.12, [0, 45, 185]],
+  [0.25, [0, 120, 255]],
+  [0.38, [0, 220, 255]],
+  [0.48, [30, 200, 90]],
+  [0.58, [50, 170, 30]],
+  [0.68, [200, 220, 0]],
+  [0.76, [255, 225, 0]],
+  [0.84, [255, 140, 0]],
+  [0.92, [235, 40, 30]],
+  [1.00, [165, 25, 55]]
 ];
-var LMIN = Math.log10(0.05), LMAX = Math.log10(1.2);
+
+/* المقياس ثابت (مثل TimeZero) حتى تبقى الألوان نفسها كل يوم.
+   لتغييره عدّل هذين الرقمين فقط (ملغ/م³): */
+var FIX_MIN = 0.05;
+var FIX_MAX = 5;
+var LMIN = Math.log10(FIX_MIN), LMAX = Math.log10(FIX_MAX);
 
 function colorAt(t) {
   t = Math.max(0, Math.min(1, t));
@@ -126,6 +139,15 @@ for (var si = 0; si < STOPS.length; si++) {
   gp.push('rgb(' + sc[0] + ',' + sc[1] + ',' + sc[2] + ') ' + (STOPS[si][0] * 100) + '%');
 }
 document.getElementById('bar').style.background = 'linear-gradient(to right,' + gp.join(',') + ')';
+
+function setLegendNums() {
+  var nm = document.getElementById('nums');
+  if (nm) {
+    var f2 = function (l) { var v = Math.pow(10, l); return v < 1 ? v.toFixed(2) : v.toFixed(1); };
+    nm.innerHTML = '<span>' + f2(LMIN) + '</span><span>' + f2((LMIN + LMAX) / 2) + '</span><span>' + f2(LMAX) + '+</span>';
+  }
+}
+setLegendNums();
 
 /* ميركاتور */
 function merc(lat) {
@@ -228,14 +250,14 @@ function render(p, scale) {
       t = Math.max(0, Math.min(0.9999, t));
       var col2 = colorAt(t);
 
-      /* الشفافية حسب عمر القياس: 0 يوم = 215، وتقل 22 لكل يوم */
-      var alpha = 215;
+      /* العتامة شبه كاملة مثل TimeZero؛ القياس الأقدم أخفّ قليلاً */
+      var alpha = 245;
       if (p.hasAge) {
         var ry = Math.min(ny - 1, Math.max(0, Math.round(fy)));
         var rx = Math.min(nx - 1, Math.max(0, Math.round(fx)));
         var ag = ageGrid[ry * nx + rx];
         if (ag !== ag) ag = 2;
-        alpha = 215 - 22 * Math.min(ag, 4);
+        alpha = 245 - 15 * Math.min(ag, 4);
       }
 
       var pp = (y * W + x) * 4;
@@ -396,28 +418,7 @@ fetch('chl_latest.json?' + Date.now())
     var p = prep(d, 3);
     genP = p;
     bnd = p.bnd;
-    var nx = p.nx, grid = p.grid;
-
-    /* مدى الألوان تلقائياً حسب البيانات (من 3% إلى 97% من القيم) */
-    var vals = [];
-    for (var q = 0; q < grid.length; q += 2) { if (grid[q] === grid[q]) vals.push(grid[q]); }
-    vals.sort(function (a, b) { return a - b; });
-    if (vals.length > 50) {
-      var lo = vals[Math.floor(vals.length * 0.03)];
-      var hi = vals[Math.floor(vals.length * 0.97)];
-      LMIN = Math.max(Math.log10(0.02), lo);
-      LMAX = Math.min(Math.log10(3), hi);
-      if (LMAX - LMIN < 0.5) {
-        var mid = (LMAX + LMIN) / 2;
-        LMIN = mid - 0.25;
-        LMAX = mid + 0.25;
-      }
-    }
-    var nm = document.getElementById('nums');
-    if (nm) {
-      var f2 = function (l) { var v = Math.pow(10, l); return v < 1 ? v.toFixed(2) : v.toFixed(1); };
-      nm.innerHTML = '<span>' + f2(LMIN) + '</span><span>' + f2((LMIN + LMAX) / 2) + '</span><span>' + f2(LMAX) + '+</span>';
-    }
+    var nx = p.nx;
 
     chlBig = render(p, Math.max(2, Math.min(6, Math.floor(3000 / nx))));
 
