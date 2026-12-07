@@ -110,13 +110,16 @@ var STOPS = [
   [1.00, [165, 25, 55]]
 ];
 
-/* مقياس ثابت (يستعمله فقط الكود القديم الذي قد تحتاجه ملفات أخرى) */
+/* مقياس ثابت (للتوافق مع ملفات أخرى) */
 var FIX_MIN = 0.05;
 var FIX_MAX = 5;
 var LMIN = Math.log10(FIX_MIN), LMAX = Math.log10(FIX_MAX);
 
-/* المقياس التلقائي: يتغير مع المنطقة الظاهرة على الشاشة */
+/* المقياس التلقائي: يتغير مع المنطقة الظاهرة */
 var AMIN = LMIN, AMAX = LMAX;
+
+/* أقصى مسافة (بكسل) لتمديد الألوان نحو الساحل */
+var FILL_PX = 40;
 
 function colorAt(t) {
   t = Math.max(0, Math.min(1, t));
@@ -134,7 +137,6 @@ function colorAt(t) {
   return STOPS[STOPS.length - 1][1];
 }
 
-/* جدول ألوان جاهز (256 لون) لتسريع الرسم */
 var LUT = [];
 for (var li = 0; li < 256; li++) {
   var lc = colorAt(li / 255 * 0.9999);
@@ -169,7 +171,7 @@ function invMerc(y) {
   return (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
 }
 
-/* ملء الشريط الفارغ قرب الساحل */
+/* ملء الشريط الفارغ قرب الساحل في الشبكة */
 function fillCoast(src, nx, ny, passes) {
   var cur = src;
   for (var p = 0; p < passes; p++) {
@@ -198,7 +200,7 @@ function fillCoast(src, nx, ny, passes) {
   return cur;
 }
 
-/* تحضير البيانات: شبكة log10 + شبكة العمر + حدود + ملء الساحل */
+/* تحضير البيانات */
 function prep(d, passes) {
   var ny = d.lats.length, nx = d.lons.length;
   var latAsc = d.lats[0] < d.lats[ny - 1];
@@ -223,7 +225,7 @@ function prep(d, passes) {
   };
 }
 
-/* (قديم، يبقى للتوافق مع ملفات أخرى مثل model.js) رسم الشبكة بمقياس ثابت */
+/* (قديم، للتوافق مع model.js) رسم الشبكة بمقياس ثابت */
 function render(p, scale) {
   var nx = p.nx, ny = p.ny, grid = p.grid, ageGrid = p.ageGrid, b = p.bnd;
   var W = nx * scale;
@@ -346,7 +348,7 @@ var ChlLayer = L.Layer.extend({
   }
 });
 
-/* قراءة قيمة من الشبكة عند نقطة (تدرّج خطي). يعيد: -1 خارج الشبكة، 0 لا بيانات، 1 توجد قيمة */
+/* قراءة قيمة من الشبكة عند نقطة: -1 خارج الشبكة، 0 لا بيانات، 1 توجد قيمة */
 function samp(p, lat, lon, out) {
   var b = p.bnd;
   if (lat < b.minLat || lat > b.maxLat || lon < b.minLon || lon > b.maxLon) return -1;
@@ -381,7 +383,36 @@ function samp(p, lat, lon, out) {
   return 1;
 }
 
-/* طبقة الكلوروفيل التلقائية: تُرسم بحجم الشاشة، والمقياس من القيم الظاهرة فقط */
+/* نشر القيم: كل خلية فارغة تأخذ أقرب قيمة (حتى مسافة R بكسل).
+   d = المسافة (0 للخلايا المليئة)، v = القيم، a = العمر، sea = قناع البحر (اختياري) */
+function sweep(d, v, a, sea, W, H, R) {
+  var i, j, x, y, nd;
+  for (var pass = 0; pass < 2; pass++) {
+    for (y = 0; y < H; y++) {
+      var row = y * W;
+      for (x = 1; x < W; x++) {
+        i = row + x; j = i - 1; nd = d[j] + 1;
+        if (nd < d[i] && nd <= R && (!sea || sea[i])) { d[i] = nd; if (v) { v[i] = v[j]; a[i] = a[j]; } }
+      }
+      for (x = W - 2; x >= 0; x--) {
+        i = row + x; j = i + 1; nd = d[j] + 1;
+        if (nd < d[i] && nd <= R && (!sea || sea[i])) { d[i] = nd; if (v) { v[i] = v[j]; a[i] = a[j]; } }
+      }
+    }
+    for (x = 0; x < W; x++) {
+      for (y = 1; y < H; y++) {
+        i = y * W + x; j = i - W; nd = d[j] + 1;
+        if (nd < d[i] && nd <= R && (!sea || sea[i])) { d[i] = nd; if (v) { v[i] = v[j]; a[i] = a[j]; } }
+      }
+      for (y = H - 2; y >= 0; y--) {
+        i = y * W + x; j = i + W; nd = d[j] + 1;
+        if (nd < d[i] && nd <= R && (!sea || sea[i])) { d[i] = nd; if (v) { v[i] = v[j]; a[i] = a[j]; } }
+      }
+    }
+  }
+}
+
+/* طبقة الكلوروفيل التلقائية */
 var AutoChlLayer = L.Layer.extend({
   onAdd: function (m) {
     this._map = m;
@@ -394,6 +425,7 @@ var AutoChlLayer = L.Layer.extend({
       this._c = c;
       this._x = c.getContext('2d');
       this._off = document.createElement('canvas');
+      this._mk = document.createElement('canvas');
     }
     m.getPane('overlayPane').appendChild(this._c);
     m.on('moveend resize zoomend', this._draw, this);
@@ -407,6 +439,22 @@ var AutoChlLayer = L.Layer.extend({
   },
   _hide: function () {
     this._c.style.visibility = 'hidden';
+  },
+  /* قناع البحر (1 = بحر، 0 = يابسة) من حدود الساحل الحقيقية */
+  _sea: function (W, H) {
+    if (!(window.LAND && LAND.ready())) return null;
+    var mk = this._mk;
+    if (mk.width !== W || mk.height !== H) { mk.width = W; mk.height = H; }
+    var mx = mk.getContext('2d');
+    mx.setTransform(1, 0, 0, 1, 0, 0);
+    mx.clearRect(0, 0, W, H);
+    mx.fillStyle = '#000';
+    mx.fillRect(0, 0, W, H);
+    LAND.clip(mx, this._map, W, H);
+    var id = mx.getImageData(0, 0, W, H).data;
+    var s = new Uint8Array(W * H);
+    for (var k = 0; k < s.length; k++) s[k] = id[k * 4 + 3] > 128 ? 1 : 0;
+    return s;
   },
   _draw: function () {
     var m = this._map;
@@ -423,12 +471,11 @@ var AutoChlLayer = L.Layer.extend({
     x.setTransform(dpr, 0, 0, dpr, 0, 0);
     x.clearRect(0, 0, W, H);
 
-    /* إحداثيات كل عمود وصف على الشاشة */
     var lons = new Float64Array(W), lats = new Float64Array(H);
     for (var i = 0; i < W; i++) lons[i] = m.containerPointToLatLng(L.point(i + 0.5, 0)).lng;
     for (var j = 0; j < H; j++) lats[j] = m.containerPointToLatLng(L.point(0, j + 0.5)).lat;
 
-    /* المرور الأول: قراءة القيم الظاهرة */
+    /* المرور الأول: قراءة القيم الظاهرة (الجزائر الدقيقة أولاً، ثم الطبقة العامة إن لم توجد قيمة) */
     var vals = new Float32Array(W * H);
     var ages = new Float32Array(W * H);
     var out = [0, 0];
@@ -440,7 +487,7 @@ var AutoChlLayer = L.Layer.extend({
         var lon = lons[xx];
         var r = -1;
         if (chlDz) r = samp(chlDz.p, lat, lon, out);
-        if (r === -1) r = samp(genP, lat, lon, out);
+        if (r !== 1) r = samp(genP, lat, lon, out);
         if (r === 1) {
           vals[k] = out[0];
           ages[k] = out[1];
@@ -451,7 +498,7 @@ var AutoChlLayer = L.Layer.extend({
       }
     }
 
-    /* المقياس التلقائي: من 2% إلى 98% من القيم الظاهرة (حتى لا تفسد قيمة شاذة الألوان) */
+    /* المقياس التلقائي من القياسات الحقيقية فقط: 2% إلى 98% */
     if (count > 50) {
       var stride = Math.max(1, Math.floor(count / 20000));
       var smp = [];
@@ -474,6 +521,24 @@ var AutoChlLayer = L.Layer.extend({
       AMAX = hi;
     }
     setLegendNums(AMIN, AMAX);
+
+    /* ملء الشريط الفارغ قرب الساحل (بكسلات الشاشة): الألوان تمتد من أقرب قياس إلى الساحل
+       فقط ضمن مسافة قريبة من اليابسة؛ الفراغات البعيدة (الغيوم) تبقى فارغة */
+    var sea = this._sea(W, H);
+    if (sea) {
+      var N = W * H;
+      var dd = new Float32Array(N), dl = new Float32Array(N), emp = new Uint8Array(N);
+      for (var e = 0; e < N; e++) {
+        emp[e] = (vals[e] !== vals[e]) ? 1 : 0;
+        dd[e] = emp[e] ? 1e9 : 0;
+        dl[e] = sea[e] ? 1e9 : 0;
+      }
+      sweep(dl, null, null, null, W, H, FILL_PX);
+      sweep(dd, vals, ages, sea, W, H, FILL_PX);
+      for (var e2 = 0; e2 < N; e2++) {
+        if (emp[e2] && vals[e2] === vals[e2] && dl[e2] > FILL_PX) vals[e2] = NaN;
+      }
+    }
 
     /* المرور الثاني: التلوين */
     if (off.width !== W || off.height !== H) { off.width = W; off.height = H; }
