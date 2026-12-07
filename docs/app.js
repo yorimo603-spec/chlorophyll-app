@@ -18,10 +18,10 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/Worl
 });
 
 var chlLayer = null;
-var data = null;      /* بيانات المتوسط كله (عامة) */
+var data = null;
 var bnd = null;
 var chlBig = null;
-var chlDz = null;     /* طبقة الجزائر الدقيقة: {d, bnd, canvas} */
+var chlDz = null;     /* طبقة الجزائر الدقيقة: {d, bnd, p} */
 var genP = null;
 var layersCtl = L.control.layers(null, null, {collapsed: true}).addTo(map);
 document.getElementById('info').textContent = 'جاري التحميل...';
@@ -40,7 +40,6 @@ function getDepth(latlng) {
     })
     .catch(function () { return ''; });
 }
-
 
 /* ===== الرياح والأمواج (Open-Meteo، مجاني) ===== */
 var DIRS = ['الشمال', 'الشمال الشرقي', 'الشرق', 'الجنوب الشرقي', 'الجنوب', 'الجنوب الغربي', 'الغرب', 'الشمال الغربي'];
@@ -111,11 +110,13 @@ var STOPS = [
   [1.00, [165, 25, 55]]
 ];
 
-/* المقياس ثابت (مثل TimeZero) حتى تبقى الألوان نفسها كل يوم.
-   لتغييره عدّل هذين الرقمين فقط (ملغ/م³): */
+/* مقياس ثابت (يستعمله فقط الكود القديم الذي قد تحتاجه ملفات أخرى) */
 var FIX_MIN = 0.05;
 var FIX_MAX = 5;
 var LMIN = Math.log10(FIX_MIN), LMAX = Math.log10(FIX_MAX);
+
+/* المقياس التلقائي: يتغير مع المنطقة الظاهرة على الشاشة */
+var AMIN = LMIN, AMAX = LMAX;
 
 function colorAt(t) {
   t = Math.max(0, Math.min(1, t));
@@ -133,6 +134,13 @@ function colorAt(t) {
   return STOPS[STOPS.length - 1][1];
 }
 
+/* جدول ألوان جاهز (256 لون) لتسريع الرسم */
+var LUT = [];
+for (var li = 0; li < 256; li++) {
+  var lc = colorAt(li / 255 * 0.9999);
+  LUT.push([Math.round(lc[0]), Math.round(lc[1]), Math.round(lc[2])]);
+}
+
 var gp = [];
 for (var si = 0; si < STOPS.length; si++) {
   var sc = STOPS[si][1];
@@ -140,14 +148,17 @@ for (var si = 0; si < STOPS.length; si++) {
 }
 document.getElementById('bar').style.background = 'linear-gradient(to right,' + gp.join(',') + ')';
 
-function setLegendNums() {
+function fmtNum(l) {
+  var v = Math.pow(10, l);
+  return v < 1 ? v.toFixed(2) : (v < 10 ? v.toFixed(1) : v.toFixed(0));
+}
+function setLegendNums(lo, hi) {
   var nm = document.getElementById('nums');
   if (nm) {
-    var f2 = function (l) { var v = Math.pow(10, l); return v < 1 ? v.toFixed(2) : v.toFixed(1); };
-    nm.innerHTML = '<span>' + f2(LMIN) + '</span><span>' + f2((LMIN + LMAX) / 2) + '</span><span>' + f2(LMAX) + '+</span>';
+    nm.innerHTML = '<span>' + fmtNum(lo) + '</span><span>' + fmtNum((lo + hi) / 2) + '</span><span>' + fmtNum(hi) + '+</span>';
   }
 }
-setLegendNums();
+setLegendNums(AMIN, AMAX);
 
 /* ميركاتور */
 function merc(lat) {
@@ -158,8 +169,7 @@ function invMerc(y) {
   return (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
 }
 
-/* ملء الشريط الفارغ قرب الساحل: كل خلية فارغة تأخذ متوسط جيرانها
-   (لا يغيّر الخلايا التي فيها بيانات حقيقية) */
+/* ملء الشريط الفارغ قرب الساحل */
 function fillCoast(src, nx, ny, passes) {
   var cur = src;
   for (var p = 0; p < passes; p++) {
@@ -213,7 +223,7 @@ function prep(d, passes) {
   };
 }
 
-/* رسم الشبكة في canvas كبير (بإسقاط ميركاتور)؛ القياسات الأقدم أخفت لوناً */
+/* (قديم، يبقى للتوافق مع ملفات أخرى مثل model.js) رسم الشبكة بمقياس ثابت */
 function render(p, scale) {
   var nx = p.nx, ny = p.ny, grid = p.grid, ageGrid = p.ageGrid, b = p.bnd;
   var W = nx * scale;
@@ -249,8 +259,6 @@ function render(p, scale) {
       var t = (sum / wsum - LMIN) / (LMAX - LMIN);
       t = Math.max(0, Math.min(0.9999, t));
       var col2 = colorAt(t);
-
-      /* العتامة شبه كاملة مثل TimeZero؛ القياس الأقدم أخفّ قليلاً */
       var alpha = 245;
       if (p.hasAge) {
         var ry = Math.min(ny - 1, Math.max(0, Math.round(fy)));
@@ -259,7 +267,6 @@ function render(p, scale) {
         if (ag !== ag) ag = 2;
         alpha = 245 - 15 * Math.min(ag, 4);
       }
-
       var pp = (y * W + x) * 4;
       img.data[pp] = col2[0];
       img.data[pp + 1] = col2[1];
@@ -271,7 +278,7 @@ function render(p, scale) {
   return big;
 }
 
-/* طبقة الكلوروفيل: canvas يُعاد رسمه ويُقصّ عند الساحل الحقيقي */
+/* (قديم، للتوافق) */
 var ChlLayer = L.Layer.extend({
   onAdd: function (m) {
     this._map = m;
@@ -326,11 +333,7 @@ var ChlLayer = L.Layer.extend({
     L.DomUtil.setPosition(c, m.containerPointToLayerPoint([0, 0]));
     x.setTransform(dpr, 0, 0, dpr, 0, 0);
     x.clearRect(0, 0, W, H);
-
-    /* 1) الطبقة العامة (المتوسط كله) */
     this._img(x, m, W, H, chlBig, bnd);
-
-    /* 2) طبقة الجزائر الدقيقة فوقها (نمسح المستطيل أولاً حتى لا تتضاعف العتامة) */
     if (chlDz) {
       var b2 = chlDz.bnd;
       var p1 = m.latLngToContainerPoint([b2.maxLat, b2.minLon]);
@@ -338,6 +341,161 @@ var ChlLayer = L.Layer.extend({
       x.clearRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
       this._img(x, m, W, H, chlDz.canvas, b2);
     }
+    if (window.LAND && LAND.ready()) LAND.clip(x, m, W, H);
+    c.style.visibility = 'visible';
+  }
+});
+
+/* قراءة قيمة من الشبكة عند نقطة (تدرّج خطي). يعيد: -1 خارج الشبكة، 0 لا بيانات، 1 توجد قيمة */
+function samp(p, lat, lon, out) {
+  var b = p.bnd;
+  if (lat < b.minLat || lat > b.maxLat || lon < b.minLon || lon > b.maxLon) return -1;
+  var nx = p.nx, ny = p.ny, grid = p.grid;
+  var fy = (b.maxLat - lat) / (b.maxLat - b.minLat) * (ny - 1);
+  var fx = (lon - b.minLon) / (b.maxLon - b.minLon) * (nx - 1);
+  var y0 = Math.floor(fy), x0 = Math.floor(fx);
+  var ty = fy - y0, tx = fx - x0;
+  var sum = 0, wsum = 0;
+  for (var dy = 0; dy < 2; dy++) {
+    var yy = y0 + dy;
+    if (yy < 0 || yy >= ny) continue;
+    for (var dx = 0; dx < 2; dx++) {
+      var xx = x0 + dx;
+      if (xx < 0 || xx >= nx) continue;
+      var g = grid[yy * nx + xx];
+      if (g !== g) continue;
+      var w = (dx ? tx : 1 - tx) * (dy ? ty : 1 - ty);
+      sum += g * w; wsum += w;
+    }
+  }
+  if (wsum < 0.5) return 0;
+  out[0] = sum / wsum;
+  var ag = 0;
+  if (p.hasAge) {
+    var ry = Math.min(ny - 1, Math.max(0, Math.round(fy)));
+    var rx = Math.min(nx - 1, Math.max(0, Math.round(fx)));
+    ag = p.ageGrid[ry * nx + rx];
+    if (ag !== ag) ag = 2;
+  }
+  out[1] = ag;
+  return 1;
+}
+
+/* طبقة الكلوروفيل التلقائية: تُرسم بحجم الشاشة، والمقياس من القيم الظاهرة فقط */
+var AutoChlLayer = L.Layer.extend({
+  onAdd: function (m) {
+    this._map = m;
+    if (!this._c) {
+      var c = document.createElement('canvas');
+      c.style.position = 'absolute';
+      c.style.left = '0';
+      c.style.top = '0';
+      c.style.pointerEvents = 'none';
+      this._c = c;
+      this._x = c.getContext('2d');
+      this._off = document.createElement('canvas');
+    }
+    m.getPane('overlayPane').appendChild(this._c);
+    m.on('moveend resize zoomend', this._draw, this);
+    m.on('zoomstart', this._hide, this);
+    this._draw();
+  },
+  onRemove: function (m) {
+    m.off('moveend resize zoomend', this._draw, this);
+    m.off('zoomstart', this._hide, this);
+    if (this._c.parentNode) this._c.parentNode.removeChild(this._c);
+  },
+  _hide: function () {
+    this._c.style.visibility = 'hidden';
+  },
+  _draw: function () {
+    var m = this._map;
+    if (!m || !genP) return;
+    var sz = m.getSize(), W = sz.x, H = sz.y;
+    if (!(W > 0 && H > 0)) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var c = this._c, x = this._x, off = this._off;
+    var cw = Math.round(W * dpr), ch = Math.round(H * dpr);
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+    c.style.width = W + 'px';
+    c.style.height = H + 'px';
+    L.DomUtil.setPosition(c, m.containerPointToLayerPoint([0, 0]));
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.clearRect(0, 0, W, H);
+
+    /* إحداثيات كل عمود وصف على الشاشة */
+    var lons = new Float64Array(W), lats = new Float64Array(H);
+    for (var i = 0; i < W; i++) lons[i] = m.containerPointToLatLng(L.point(i + 0.5, 0)).lng;
+    for (var j = 0; j < H; j++) lats[j] = m.containerPointToLatLng(L.point(0, j + 0.5)).lat;
+
+    /* المرور الأول: قراءة القيم الظاهرة */
+    var vals = new Float32Array(W * H);
+    var ages = new Float32Array(W * H);
+    var out = [0, 0];
+    var count = 0;
+    for (var y = 0; y < H; y++) {
+      var lat = lats[y];
+      for (var xx = 0; xx < W; xx++) {
+        var k = y * W + xx;
+        var lon = lons[xx];
+        var r = -1;
+        if (chlDz) r = samp(chlDz.p, lat, lon, out);
+        if (r === -1) r = samp(genP, lat, lon, out);
+        if (r === 1) {
+          vals[k] = out[0];
+          ages[k] = out[1];
+          count++;
+        } else {
+          vals[k] = NaN;
+        }
+      }
+    }
+
+    /* المقياس التلقائي: من 2% إلى 98% من القيم الظاهرة (حتى لا تفسد قيمة شاذة الألوان) */
+    if (count > 50) {
+      var stride = Math.max(1, Math.floor(count / 20000));
+      var smp = [];
+      var n = 0;
+      for (var q = 0; q < vals.length; q++) {
+        if (vals[q] === vals[q]) {
+          if (n % stride === 0) smp.push(vals[q]);
+          n++;
+        }
+      }
+      var s = Float32Array.from(smp).sort();
+      var lo = s[Math.floor(0.02 * (s.length - 1))];
+      var hi = s[Math.floor(0.98 * (s.length - 1))];
+      if (hi - lo < 0.12) {
+        var mid = (hi + lo) / 2;
+        lo = mid - 0.06;
+        hi = mid + 0.06;
+      }
+      AMIN = lo;
+      AMAX = hi;
+    }
+    setLegendNums(AMIN, AMAX);
+
+    /* المرور الثاني: التلوين */
+    if (off.width !== W || off.height !== H) { off.width = W; off.height = H; }
+    var octx = off.getContext('2d');
+    var img = octx.createImageData(W, H);
+    var span = AMAX - AMIN;
+    for (var p = 0; p < vals.length; p++) {
+      var v = vals[p];
+      if (v !== v) continue;
+      var t = (v - AMIN) / span;
+      if (t < 0) t = 0;
+      if (t > 1) t = 1;
+      var col = LUT[(t * 255) | 0];
+      var pp = p * 4;
+      img.data[pp] = col[0];
+      img.data[pp + 1] = col[1];
+      img.data[pp + 2] = col[2];
+      img.data[pp + 3] = 245 - 15 * Math.min(ages[p], 4);
+    }
+    octx.putImageData(img, 0, 0);
+    x.imageSmoothingEnabled = true;
+    x.drawImage(off, 0, 0, W, H);
 
     if (window.LAND && LAND.ready()) LAND.clip(x, m, W, H);
     c.style.visibility = 'visible';
@@ -350,7 +508,7 @@ if (window.LAND) {
   });
 }
 
-/* سجل الكلوروفيل عند نقطة: undefined = خارج المنطقة، وإلا {v: القيمة أو null, a: العمر بالأيام أو null, d: بيانات الملف} */
+/* سجل الكلوروفيل عند نقطة */
 function recAt(p, ll) {
   var d = p.d, b = p.bnd;
   var ny = d.lats.length, nx = d.lons.length;
@@ -410,7 +568,6 @@ map.on('click', function (e) {
   });
 });
 
-
 fetch('chl_latest.json?' + Date.now())
   .then(function (r) { return r.json(); })
   .then(function (d) {
@@ -418,11 +575,8 @@ fetch('chl_latest.json?' + Date.now())
     var p = prep(d, 3);
     genP = p;
     bnd = p.bnd;
-    var nx = p.nx;
 
-    chlBig = render(p, Math.max(2, Math.min(6, Math.floor(3000 / nx))));
-
-    chlLayer = new ChlLayer().addTo(map);
+    chlLayer = new AutoChlLayer().addTo(map);
     layersCtl.addOverlay(chlLayer, 'الكلوروفيل');
     document.getElementById('info').innerHTML =
       'الكلوروفيل في البحر المتوسط (قياسات حقيقية)<br>آخر يوم: ' + d.date +
@@ -430,16 +584,12 @@ fetch('chl_latest.json?' + Date.now())
     map.fitBounds([[34.8, -3.0], [38.5, 9.5]]);
     updateUi();
 
-    /* طبقة الجزائر الدقيقة (اختيارية: إن فشل تحميلها تبقى الطبقة العامة) */
+    /* طبقة الجزائر الدقيقة (اختيارية) */
     fetch('chl_dz.json?' + Date.now())
       .then(function (r) { return r.json(); })
       .then(function (d2) {
         var p2 = prep(d2, 4);
-        chlDz = {
-          d: d2,
-          bnd: p2.bnd,
-          canvas: render(p2, Math.max(3, Math.min(6, Math.floor(4000 / p2.nx))))
-        };
+        chlDz = {d: d2, bnd: p2.bnd, p: p2};
         if (chlLayer && map.hasLayer(chlLayer)) chlLayer._draw();
       })
       .catch(function () {});
