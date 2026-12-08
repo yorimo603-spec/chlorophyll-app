@@ -11,7 +11,6 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/Worl
   pane: 'labels', maxZoom: 19, maxNativeZoom: 17
 }).addTo(map);
 
-/* إخفاء أزرار الأعماق القديمة */
 ['bChl', 'bDepth', 'bPal', 'bShade', 'dtools', 'dlegend'].forEach(function (id) {
   var el = document.getElementById(id);
   if (el) el.style.display = 'none';
@@ -21,7 +20,7 @@ var chlLayer = null;
 var data = null;
 var bnd = null;
 var chlBig = null;
-var chlDz = null;     /* طبقة الجزائر الدقيقة: {d, bnd, p} */
+var chlDz = null;
 var genP = null;
 var layersCtl = L.control.layers(null, null, {collapsed: true}).addTo(map);
 document.getElementById('info').textContent = 'جاري التحميل...';
@@ -41,7 +40,6 @@ function getDepth(latlng) {
     .catch(function () { return ''; });
 }
 
-/* ===== الرياح والأمواج (Open-Meteo، مجاني) ===== */
 var DIRS = ['الشمال', 'الشمال الشرقي', 'الشرق', 'الجنوب الشرقي', 'الجنوب', 'الجنوب الغربي', 'الغرب', 'الشمال الغربي'];
 function dirName(deg) {
   if (typeof deg !== 'number') return '—';
@@ -95,7 +93,7 @@ map.on('overlayadd', function (e) {
 });
 map.on('overlayremove', updateUi);
 
-/* ===== الكلوروفيل (ألوان مثل TimeZero) ===== */
+/* ===== ألوان مثل TimeZero ===== */
 var STOPS = [
   [0.00, [8, 8, 110]],
   [0.12, [0, 45, 185]],
@@ -110,16 +108,17 @@ var STOPS = [
   [1.00, [165, 25, 55]]
 ];
 
-/* مقياس ثابت (للتوافق مع ملفات أخرى) */
 var FIX_MIN = 0.05;
 var FIX_MAX = 5;
 var LMIN = Math.log10(FIX_MIN), LMAX = Math.log10(FIX_MAX);
 
-/* المقياس التلقائي: يتغير مع المنطقة الظاهرة */
 var AMIN = LMIN, AMAX = LMAX;
 
-/* أقصى مسافة (بكسل) لتمديد الألوان نحو الساحل */
-var FILL_PX = 40;
+/* أقصى مسافة تمديد نحو الساحل (متر) والحدود بالبكسل */
+var FILL_M = 8000;
+var FILL_MIN_PX = 40;
+var FILL_MAX_PX = 300;
+var BLUR_PX = 4;
 
 function colorAt(t) {
   t = Math.max(0, Math.min(1, t));
@@ -162,7 +161,6 @@ function setLegendNums(lo, hi) {
 }
 setLegendNums(AMIN, AMAX);
 
-/* ميركاتور */
 function merc(lat) {
   var s = Math.sin(lat * Math.PI / 180);
   return Math.log((1 + s) / (1 - s)) / 2;
@@ -171,7 +169,6 @@ function invMerc(y) {
   return (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
 }
 
-/* ملء الشريط الفارغ قرب الساحل في الشبكة */
 function fillCoast(src, nx, ny, passes) {
   var cur = src;
   for (var p = 0; p < passes; p++) {
@@ -200,7 +197,6 @@ function fillCoast(src, nx, ny, passes) {
   return cur;
 }
 
-/* تحضير البيانات */
 function prep(d, passes) {
   var ny = d.lats.length, nx = d.lons.length;
   var latAsc = d.lats[0] < d.lats[ny - 1];
@@ -225,7 +221,7 @@ function prep(d, passes) {
   };
 }
 
-/* (قديم، للتوافق مع model.js) رسم الشبكة بمقياس ثابت */
+/* (للتوافق مع model.js) */
 function render(p, scale) {
   var nx = p.nx, ny = p.ny, grid = p.grid, ageGrid = p.ageGrid, b = p.bnd;
   var W = nx * scale;
@@ -280,7 +276,7 @@ function render(p, scale) {
   return big;
 }
 
-/* (قديم، للتوافق) */
+/* (للتوافق) */
 var ChlLayer = L.Layer.extend({
   onAdd: function (m) {
     this._map = m;
@@ -348,7 +344,6 @@ var ChlLayer = L.Layer.extend({
   }
 });
 
-/* قراءة قيمة من الشبكة عند نقطة: -1 خارج الشبكة، 0 لا بيانات، 1 توجد قيمة */
 function samp(p, lat, lon, out) {
   var b = p.bnd;
   if (lat < b.minLat || lat > b.maxLat || lon < b.minLon || lon > b.maxLon) return -1;
@@ -383,8 +378,7 @@ function samp(p, lat, lon, out) {
   return 1;
 }
 
-/* نشر القيم: كل خلية فارغة تأخذ أقرب قيمة (حتى مسافة R بكسل).
-   d = المسافة (0 للخلايا المليئة)، v = القيم، a = العمر، sea = قناع البحر (اختياري) */
+/* نشر القيم نحو الخلايا الفارغة (حتى مسافة R بكسل) */
 function sweep(d, v, a, sea, W, H, R) {
   var i, j, x, y, nd;
   for (var pass = 0; pass < 2; pass++) {
@@ -412,7 +406,6 @@ function sweep(d, v, a, sea, W, H, R) {
   }
 }
 
-/* طبقة الكلوروفيل التلقائية */
 var AutoChlLayer = L.Layer.extend({
   onAdd: function (m) {
     this._map = m;
@@ -440,7 +433,6 @@ var AutoChlLayer = L.Layer.extend({
   _hide: function () {
     this._c.style.visibility = 'hidden';
   },
-  /* قناع البحر (1 = بحر، 0 = يابسة) من حدود الساحل الحقيقية */
   _sea: function (W, H) {
     if (!(window.LAND && LAND.ready())) return null;
     var mk = this._mk;
@@ -475,7 +467,6 @@ var AutoChlLayer = L.Layer.extend({
     for (var i = 0; i < W; i++) lons[i] = m.containerPointToLatLng(L.point(i + 0.5, 0)).lng;
     for (var j = 0; j < H; j++) lats[j] = m.containerPointToLatLng(L.point(0, j + 0.5)).lat;
 
-    /* المرور الأول: قراءة القيم الظاهرة (الجزائر الدقيقة أولاً، ثم الطبقة العامة إن لم توجد قيمة) */
     var vals = new Float32Array(W * H);
     var ages = new Float32Array(W * H);
     var out = [0, 0];
@@ -498,7 +489,6 @@ var AutoChlLayer = L.Layer.extend({
       }
     }
 
-    /* المقياس التلقائي من القياسات الحقيقية فقط: 2% إلى 98% */
     if (count > 50) {
       var stride = Math.max(1, Math.floor(count / 20000));
       var smp = [];
@@ -522,8 +512,11 @@ var AutoChlLayer = L.Layer.extend({
     }
     setLegendNums(AMIN, AMAX);
 
-    /* ملء الشريط الفارغ قرب الساحل (بكسلات الشاشة): الألوان تمتد من أقرب قياس إلى الساحل
-       فقط ضمن مسافة قريبة من اليابسة؛ الفراغات البعيدة (الغيوم) تبقى فارغة */
+    /* مسافة التمديد نحو الساحل: ثابتة بالأمتار (تتحول إلى بكسل حسب التكبير) */
+    var cLat = m.getCenter().lat;
+    var mpp = 156543.03 * Math.cos(cLat * Math.PI / 180) / Math.pow(2, m.getZoom());
+    var fillPx = Math.round(Math.max(FILL_MIN_PX, Math.min(FILL_MAX_PX, FILL_M / mpp)));
+
     var sea = this._sea(W, H);
     if (sea) {
       var N = W * H;
@@ -533,14 +526,13 @@ var AutoChlLayer = L.Layer.extend({
         dd[e] = emp[e] ? 1e9 : 0;
         dl[e] = sea[e] ? 1e9 : 0;
       }
-      sweep(dl, null, null, null, W, H, FILL_PX);
-      sweep(dd, vals, ages, sea, W, H, FILL_PX);
+      sweep(dl, null, null, null, W, H, fillPx);
+      sweep(dd, vals, ages, sea, W, H, fillPx);
       for (var e2 = 0; e2 < N; e2++) {
-        if (emp[e2] && vals[e2] === vals[e2] && dl[e2] > FILL_PX) vals[e2] = NaN;
+        if (emp[e2] && vals[e2] === vals[e2] && dl[e2] > fillPx) vals[e2] = NaN;
       }
     }
 
-    /* المرور الثاني: التلوين */
     if (off.width !== W || off.height !== H) { off.width = W; off.height = H; }
     var octx = off.getContext('2d');
     var img = octx.createImageData(W, H);
@@ -560,7 +552,9 @@ var AutoChlLayer = L.Layer.extend({
     }
     octx.putImageData(img, 0, 0);
     x.imageSmoothingEnabled = true;
+    if ('filter' in x) x.filter = 'blur(' + BLUR_PX + 'px)';
     x.drawImage(off, 0, 0, W, H);
+    if ('filter' in x) x.filter = 'none';
 
     if (window.LAND && LAND.ready()) LAND.clip(x, m, W, H);
     c.style.visibility = 'visible';
@@ -573,7 +567,6 @@ if (window.LAND) {
   });
 }
 
-/* سجل الكلوروفيل عند نقطة */
 function recAt(p, ll) {
   var d = p.d, b = p.bnd;
   var ny = d.lats.length, nx = d.lons.length;
@@ -649,7 +642,6 @@ fetch('chl_latest.json?' + Date.now())
     map.fitBounds([[34.8, -3.0], [38.5, 9.5]]);
     updateUi();
 
-    /* طبقة الجزائر الدقيقة (اختيارية) */
     fetch('chl_dz.json?' + Date.now())
       .then(function (r) { return r.json(); })
       .then(function (d2) {
