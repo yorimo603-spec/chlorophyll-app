@@ -434,6 +434,7 @@ function sweep(d, v, a, sea, W, H, R) {
   }
 }
 
+/* ملاحظة: لا نسمّي أي خاصية "_off" لأن Leaflet يستعملها داخلياً (this._off) */
 var AutoChlLayer = L.Layer.extend({
   onAdd: function (m) {
     this._map = m;
@@ -445,7 +446,7 @@ var AutoChlLayer = L.Layer.extend({
       c.style.pointerEvents = 'none';
       this._c = c;
       this._x = c.getContext('2d');
-      this._off = document.createElement('canvas');
+      this._offc = document.createElement('canvas');
       this._mk = document.createElement('canvas');
     }
     m.getPane('overlayPane').appendChild(this._c);
@@ -482,7 +483,7 @@ var AutoChlLayer = L.Layer.extend({
     var sz = m.getSize(), W = sz.x, H = sz.y;
     if (!(W > 0 && H > 0)) return;
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    var c = this._c, x = this._x, off = this._off;
+    var c = this._c, x = this._x, off = this._offc;
     var cw = Math.round(W * dpr), ch = Math.round(H * dpr);
     if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
     c.style.width = W + 'px';
