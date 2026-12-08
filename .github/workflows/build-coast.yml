@@ -1,0 +1,18 @@
+{
+  "name": "Build coast",
+  "on": {"workflow_dispatch": {}},
+  "permissions": {"contents": "write"},
+  "jobs": {
+    "build": {
+      "runs-on": "ubuntu-latest",
+      "steps": [
+        {"uses": "actions/checkout@v4"},
+        {"uses": "actions/setup-python@v5", "with": {"python-version": "3.11"}},
+        {"run": "pip install geopandas pyogrio shapely"},
+        {"run": "curl -L -A coast-builder -o w.zip https://osmdata.openstreetmap.de/download/water-polygons-split-4326.zip && unzip -q w.zip"},
+        {"run": "python backend/build_coast.py"},
+        {"run": "git config user.name github-actions && git config user.email github-actions@github.com && git add docs/water_dz.json && (git commit -m coast || echo none) && git pull --rebase && git push"}
+      ]
+    }
+  }
+}
