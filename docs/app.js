@@ -95,26 +95,32 @@ map.on('overlayremove', updateUi);
 
 /* ===== ألوان مثل TimeZero ===== */
 var STOPS = [
-  [0.00, [8, 8, 110]],
-  [0.12, [0, 45, 185]],
-  [0.25, [0, 120, 255]],
-  [0.38, [0, 220, 255]],
-  [0.48, [30, 200, 90]],
-  [0.58, [50, 170, 30]],
-  [0.68, [200, 220, 0]],
-  [0.76, [255, 225, 0]],
-  [0.84, [255, 140, 0]],
-  [0.92, [235, 40, 30]],
-  [1.00, [165, 25, 55]]
+  [0.00, [60, 15, 140]],
+  [0.10, [25, 25, 190]],
+  [0.22, [0, 70, 235]],
+  [0.31, [50, 150, 255]],
+  [0.40, [0, 225, 240]],
+  [0.50, [40, 205, 60]],
+  [0.60, [170, 225, 15]],
+  [0.68, [255, 225, 0]],
+  [0.78, [255, 140, 0]],
+  [0.90, [235, 50, 30]],
+  [1.00, [215, 20, 45]]
 ];
 
 var FIX_MIN = 0.05;
 var FIX_MAX = 5;
 var LMIN = Math.log10(FIX_MIN), LMAX = Math.log10(FIX_MAX);
 
+/* المقياس التلقائي (خطي مثل TimeZero): من أدنى إلى أعلى قيمة ظاهرة.
+   AMIN/AMAX بصيغة log10 للتوافق مع model.js */
 var AMIN = LMIN, AMAX = LMAX;
+var VMIN = FIX_MIN, VMAX = FIX_MAX;
 
-/* أقصى مسافة تمديد نحو الساحل (متر) والحدود بالبكسل */
+/* قص القيم المتطرفة: 0 = أدنى وأعلى قيمة فعلية (مثل TimeZero)
+   إذا بدت الخريطة زرقاء جداً بسبب قيمة شاذة عند الساحل جرّب 0.01 */
+var TRIM = 0;
+
 var FILL_M = 8000;
 var FILL_MIN_PX = 40;
 var FILL_MAX_PX = 300;
@@ -142,21 +148,36 @@ for (var li = 0; li < 256; li++) {
   LUT.push([Math.round(lc[0]), Math.round(lc[1]), Math.round(lc[2])]);
 }
 
-var gp = [];
-for (var si = 0; si < STOPS.length; si++) {
-  var sc = STOPS[si][1];
-  gp.push('rgb(' + sc[0] + ',' + sc[1] + ',' + sc[2] + ') ' + (STOPS[si][0] * 100) + '%');
-}
-document.getElementById('bar').style.background = 'linear-gradient(to right,' + gp.join(',') + ')';
+/* شريط الألوان يُرسم في canvas حتى لا يسودّ في وضع الظلام الإجباري */
+(function () {
+  var bar = document.getElementById('bar');
+  if (!bar) return;
+  var cv = document.createElement('canvas');
+  cv.width = 256;
+  cv.height = 1;
+  var cx = cv.getContext('2d');
+  var im = cx.createImageData(256, 1);
+  for (var q = 0; q < 256; q++) {
+    var cc = colorAt(q / 255);
+    im.data[q * 4] = Math.round(cc[0]);
+    im.data[q * 4 + 1] = Math.round(cc[1]);
+    im.data[q * 4 + 2] = Math.round(cc[2]);
+    im.data[q * 4 + 3] = 255;
+  }
+  cx.putImageData(im, 0, 0);
+  cv.style.cssText = 'width:100%;height:100%;display:block;border-radius:inherit';
+  bar.style.background = 'none';
+  bar.appendChild(cv);
+})();
 
 function fmtNum(l) {
   var v = Math.pow(10, l);
-  return v < 1 ? v.toFixed(2) : (v < 10 ? v.toFixed(1) : v.toFixed(0));
+  return v < 10 ? v.toFixed(2) : v.toFixed(1);
 }
 function setLegendNums(lo, hi) {
   var nm = document.getElementById('nums');
   if (nm) {
-    nm.innerHTML = '<span>' + fmtNum(lo) + '</span><span>' + fmtNum((lo + hi) / 2) + '</span><span>' + fmtNum(hi) + '+</span>';
+    nm.innerHTML = '<span>' + fmtNum(lo) + '</span><span>' + fmtNum(hi) + '</span>';
   }
 }
 setLegendNums(AMIN, AMAX);
@@ -378,7 +399,6 @@ function samp(p, lat, lon, out) {
   return 1;
 }
 
-/* نشر القيم نحو الخلايا الفارغة (حتى مسافة R بكسل) */
 function sweep(d, v, a, sea, W, H, R) {
   var i, j, x, y, nd;
   for (var pass = 0; pass < 2; pass++) {
@@ -489,30 +509,39 @@ var AutoChlLayer = L.Layer.extend({
       }
     }
 
+    /* المقياس التلقائي الخطي: أدنى وأعلى قياس حقيقي ظاهر (قبل ملء الساحل) */
     if (count > 50) {
+      var lmin = 1e9, lmax = -1e9;
       var stride = Math.max(1, Math.floor(count / 20000));
       var smp = [];
       var n = 0;
       for (var q = 0; q < vals.length; q++) {
-        if (vals[q] === vals[q]) {
-          if (n % stride === 0) smp.push(vals[q]);
+        var vv = vals[q];
+        if (vv === vv) {
+          if (vv < lmin) lmin = vv;
+          if (vv > lmax) lmax = vv;
+          if (TRIM > 0 && n % stride === 0) smp.push(vv);
           n++;
         }
       }
-      var s = Float32Array.from(smp).sort();
-      var lo = s[Math.floor(0.02 * (s.length - 1))];
-      var hi = s[Math.floor(0.98 * (s.length - 1))];
-      if (hi - lo < 0.12) {
-        var mid = (hi + lo) / 2;
-        lo = mid - 0.06;
-        hi = mid + 0.06;
+      var lo = lmin, hi = lmax;
+      if (TRIM > 0 && smp.length > 10) {
+        var s = Float32Array.from(smp).sort();
+        lo = s[Math.floor(TRIM * (s.length - 1))];
+        hi = s[Math.floor((1 - TRIM) * (s.length - 1))];
       }
-      AMIN = lo;
-      AMAX = hi;
+      VMIN = Math.pow(10, lo);
+      VMAX = Math.pow(10, hi);
+      if (VMAX - VMIN < 0.02) {
+        var mid = (VMAX + VMIN) / 2;
+        VMIN = Math.max(0.001, mid - 0.01);
+        VMAX = mid + 0.01;
+      }
+      AMIN = Math.log10(VMIN);
+      AMAX = Math.log10(VMAX);
     }
     setLegendNums(AMIN, AMAX);
 
-    /* مسافة التمديد نحو الساحل: ثابتة بالأمتار (تتحول إلى بكسل حسب التكبير) */
     var cLat = m.getCenter().lat;
     var mpp = 156543.03 * Math.cos(cLat * Math.PI / 180) / Math.pow(2, m.getZoom());
     var fillPx = Math.round(Math.max(FILL_MIN_PX, Math.min(FILL_MAX_PX, FILL_M / mpp)));
@@ -536,11 +565,11 @@ var AutoChlLayer = L.Layer.extend({
     if (off.width !== W || off.height !== H) { off.width = W; off.height = H; }
     var octx = off.getContext('2d');
     var img = octx.createImageData(W, H);
-    var span = AMAX - AMIN;
+    var span = VMAX - VMIN;
     for (var p = 0; p < vals.length; p++) {
       var v = vals[p];
       if (v !== v) continue;
-      var t = (v - AMIN) / span;
+      var t = (Math.pow(10, v) - VMIN) / span;
       if (t < 0) t = 0;
       if (t > 1) t = 1;
       var col = LUT[(t * 255) | 0];
