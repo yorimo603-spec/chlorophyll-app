@@ -22,6 +22,7 @@ var bnd = null;
 var chlBig = null;
 var chlDz = null;
 var genP = null;
+var barCv = null;
 var layersCtl = L.control.layers(null, null, {collapsed: true}).addTo(map);
 document.getElementById('info').textContent = 'جاري التحميل...';
 
@@ -87,6 +88,9 @@ function getSea(latlng) {
 function updateUi() {
   var chlOn = chlLayer && map.hasLayer(chlLayer);
   document.getElementById('legend').style.display = chlOn ? 'block' : 'none';
+  var bar = document.getElementById('bar');
+  if (barCv) barCv.style.display = chlOn ? 'block' : 'none';
+  if (bar && chlOn) bar.style.background = 'none';
 }
 map.on('overlayadd', function (e) {
   updateUi();
@@ -112,14 +116,18 @@ var FIX_MIN = 0.05;
 var FIX_MAX = 5;
 var LMIN = Math.log10(FIX_MIN), LMAX = Math.log10(FIX_MAX);
 
-/* المقياس التلقائي (خطي مثل TimeZero): من أدنى إلى أعلى قيمة ظاهرة.
+/* المقياس التلقائي الخطي مثل TimeZero: من أدنى إلى أعلى قيمة ظاهرة.
    AMIN/AMAX بصيغة log10 للتوافق مع model.js */
 var AMIN = LMIN, AMAX = LMAX;
 var VMIN = FIX_MIN, VMAX = FIX_MAX;
 
-/* قص القيم المتطرفة: 0 = أدنى وأعلى قيمة فعلية (مثل TimeZero)
-   إذا بدت الخريطة زرقاء جداً بسبب قيمة شاذة عند الساحل جرّب 0.01 */
+/* قص القيم المتطرفة: 0 = أدنى وأعلى قيمة فعلية.
+   إذا بدت الخريطة زرقاء جداً بسبب قيمة شاذة جرّب 0.01 (اكتبها بأرقام إنجليزية ونقطة) */
 var TRIM = 0;
+
+/* حدود القيم المعقولة (تُتجاهل القيم خارجها عند حساب المقياس) */
+var LCAP = Math.log10(30);
+var LFLOOR = Math.log10(0.005);
 
 var FILL_M = 8000;
 var FILL_MIN_PX = 40;
@@ -166,8 +174,8 @@ for (var li = 0; li < 256; li++) {
   }
   cx.putImageData(im, 0, 0);
   cv.style.cssText = 'width:100%;height:100%;display:block;border-radius:inherit';
-  bar.style.background = 'none';
   bar.appendChild(cv);
+  barCv = cv;
 })();
 
 function fmtNum(l) {
@@ -509,7 +517,7 @@ var AutoChlLayer = L.Layer.extend({
       }
     }
 
-    /* المقياس التلقائي الخطي: أدنى وأعلى قياس حقيقي ظاهر (قبل ملء الساحل) */
+    /* المقياس التلقائي الخطي: أدنى وأعلى قياس حقيقي معقول ظاهر (قبل ملء الساحل) */
     if (count > 50) {
       var lmin = 1e9, lmax = -1e9;
       var stride = Math.max(1, Math.floor(count / 20000));
@@ -517,28 +525,30 @@ var AutoChlLayer = L.Layer.extend({
       var n = 0;
       for (var q = 0; q < vals.length; q++) {
         var vv = vals[q];
-        if (vv === vv) {
+        if (vv === vv && vv <= LCAP && vv >= LFLOOR) {
           if (vv < lmin) lmin = vv;
           if (vv > lmax) lmax = vv;
           if (TRIM > 0 && n % stride === 0) smp.push(vv);
           n++;
         }
       }
-      var lo = lmin, hi = lmax;
-      if (TRIM > 0 && smp.length > 10) {
-        var s = Float32Array.from(smp).sort();
-        lo = s[Math.floor(TRIM * (s.length - 1))];
-        hi = s[Math.floor((1 - TRIM) * (s.length - 1))];
+      if (n > 20) {
+        var lo = lmin, hi = lmax;
+        if (TRIM > 0 && smp.length > 10) {
+          var s = Float32Array.from(smp).sort();
+          lo = s[Math.floor(TRIM * (s.length - 1))];
+          hi = s[Math.floor((1 - TRIM) * (s.length - 1))];
+        }
+        VMIN = Math.pow(10, lo);
+        VMAX = Math.pow(10, hi);
+        if (VMAX - VMIN < 0.02) {
+          var mid = (VMAX + VMIN) / 2;
+          VMIN = Math.max(0.001, mid - 0.01);
+          VMAX = mid + 0.01;
+        }
+        AMIN = Math.log10(VMIN);
+        AMAX = Math.log10(VMAX);
       }
-      VMIN = Math.pow(10, lo);
-      VMAX = Math.pow(10, hi);
-      if (VMAX - VMIN < 0.02) {
-        var mid = (VMAX + VMIN) / 2;
-        VMIN = Math.max(0.001, mid - 0.01);
-        VMAX = mid + 0.01;
-      }
-      AMIN = Math.log10(VMIN);
-      AMAX = Math.log10(VMAX);
     }
     setLegendNums(AMIN, AMAX);
 
