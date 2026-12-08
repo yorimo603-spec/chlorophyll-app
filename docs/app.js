@@ -126,7 +126,7 @@ var VMIN = FIX_MIN, VMAX = FIX_MAX;
 var TRIM = 0;
 
 /* حدود القيم المعقولة (تُتجاهل القيم خارجها عند حساب المقياس) */
-var LCAP = Math.log10(30);
+var LCAP = Math.log10(5);
 var LFLOOR = Math.log10(0.005);
 
 var FILL_M = 8000;
