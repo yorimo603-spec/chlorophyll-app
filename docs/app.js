@@ -136,7 +136,7 @@ var BLUR_PX = 4;
 
 /* دمج ناعم بين طبقة الجزائر (دقة عالية) والطبقة العامة: عرض التدرج بالبكسل.
    رقم أكبر = دمج أنعم (وأبطأ قليلاً) */
-var FEATHER_PX = 28;
+var FEATHER_PX = 50;
 
 function colorAt(t) {
   t = Math.max(0, Math.min(1, t));
