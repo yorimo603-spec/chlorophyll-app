@@ -5,13 +5,13 @@
   if (!(window.L && L.Map && L.Map.addInitHook)) return;
 
   var DATA_URL = 'forecast_latest.json';
-  var S = 3;                       // خطوة الشبكة بالبكسل (أصغر = أدق وأبطأ)
-  var COLOR_A = 225;               // كثافة الألوان (0-255)
-  var FIX_LO = 15, FIX_HI = 23;    // المقياس الثابت
-  var LBL = 120;                   // أدنى مسافة بين أرقام الدرجات (بكسل)
-  var ISO_MINOR_W = 0.5, ISO_MAJOR_W = 0.9;   // سمك خطوط الحرارة
-  var FRONT_W = [0.9, 1.3, 1.8];              // سمك الفواصل (ضعيفة، متوسطة، قوية)
-  var FRONT_A = [0.55, 0.8, 1];               // شفافية الفواصل
+  var S = 3;
+  var COLOR_A = 225;
+  var FIX_LO = 15, FIX_HI = 23;
+  var LBL = 120;
+  var ISO_MINOR_W = 0.5, ISO_MAJOR_W = 0.9;
+  var FRONT_W = [0.9, 1.3, 1.8];
+  var FRONT_A = [0.55, 0.8, 1];
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
 
   var PSTOPS = [[0, '#4c1d95'], [0.12, '#1d4ed8'], [0.25, '#0ea5e9'], [0.38, '#06d6a0'],
@@ -26,6 +26,7 @@
   var F = null, cx0, cfx, wx, ry0, rfy, wy, latRow;
   var geoDirty = true, fieldDirty = true, rangeDirty = true;
   var lo = FIX_LO, hi = FIX_HI;
+  var refLL = null, refZoom = 0;
 
   function hex2rgb(h) {
     return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)];
@@ -99,7 +100,6 @@
     ui.nums.innerHTML = html;
   }
 
-  // ===== الشبكة على الشاشة =====
   function cubicW(t, out, o) {
     var t2 = t * t, t3 = t2 * t;
     out[o] = -0.5 * t3 + t2 - 0.5 * t;
@@ -132,7 +132,6 @@
     }
     sc.width = gw; sc.height = gh;
   }
-  // قيمة الحرارة عند خلية (استيفاء bicubic، ويعود إلى bilinear قرب الساحل)
   function at(arr, t, j, i) {
     var y0 = ry0[j], x0 = cx0[i];
     if (y0 < 0 || x0 < 0) return NaN;
@@ -191,7 +190,6 @@
     if (hi - lo < 2) hi = lo + 2;
   }
 
-  // ===== الرسم =====
   function paintColor() {
     var img = scx.createImageData(gw, gh), d = img.data, span = hi - lo;
     for (var i = 0, n = gw * gh; i < n; i++) {
@@ -206,23 +204,21 @@
     ctx.drawImage(sc, -S / 2, -S / 2, gw * S, gh * S);
   }
 
-  // الفواصل الحرارية: خطوط رفيعة على قمة التغيّر الحراري
   function drawFronts() {
     var N = gw * gh, gx = new Float32Array(N), gy = new Float32Array(N), gm = new Float32Array(N);
     var zoom = map.getZoom(), i, j, idx;
     for (idx = 0; idx < N; idx++) gm[idx] = NaN;
     for (j = 2; j < gh - 2; j++) {
-      var kmpx = 0.15654303392 * Math.cos(latRow[j] * Math.PI / 180) / Math.pow(2, zoom); // كم لكل بكسل
+      var kmpx = 0.15654303392 * Math.cos(latRow[j] * Math.PI / 180) / Math.pow(2, zoom);
       for (i = 2; i < gw - 2; i++) {
         idx = j * gw + i;
         var a = F[idx - 2], b = F[idx + 2], c = F[idx - 2 * gw], e = F[idx + 2 * gw];
         if (a !== a || b !== b || c !== c || e !== e) continue;
         var dx = (b - a) / (4 * S), dy = (e - c) / (4 * S);
         gx[idx] = dx; gy[idx] = dy;
-        gm[idx] = Math.sqrt(dx * dx + dy * dy) / kmpx; // °م لكل كم
+        gm[idx] = Math.sqrt(dx * dx + dy * dy) / kmpx;
       }
     }
-    // تنعيم خفيف لقوة التغيّر
     var gs = new Float32Array(N), vals = [];
     for (j = 3; j < gh - 3; j++) {
       for (i = 3; i < gw - 3; i++) {
@@ -243,7 +239,6 @@
     vals.sort(function (x, y) { return x - y; });
     var g0 = Math.max(0.08, vals[Math.floor(vals.length * 0.88)]);
     var g1 = Math.max(g0 + 0.1, vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.995))]);
-    // اختيار خلايا القمة فقط (non-maximum suppression)
     var ridge = new Uint8Array(N);
     for (j = 3; j < gh - 3; j++) {
       for (i = 3; i < gw - 3; i++) {
@@ -263,7 +258,6 @@
       for (i = 3; i < gw - 3; i++) {
         idx = j * gw + i;
         if (!ridge[idx]) continue;
-        // حذف البقع المعزولة: نريد خلية واحدة مجاورة على الأقل أو أكثر
         var nb = ridge[idx - 1] + ridge[idx + 1] + ridge[idx - gw] + ridge[idx + gw] +
           ridge[idx - gw - 1] + ridge[idx - gw + 1] + ridge[idx + gw - 1] + ridge[idx + gw + 1];
         if (nb < 2) continue;
@@ -290,7 +284,6 @@
     }
   }
 
-  // خطوط الحرارة (متساوية الحرارة) رفيعة مع أرقام صغيرة
   function drawIso() {
     var span = hi - lo;
     var minor = span <= 3 ? 0.25 : (span <= 6 ? 0.5 : 1);
@@ -355,6 +348,28 @@
       ctx.restore();
     }
   }
+
+  // ===== تتبّع الخريطة أثناء التحريك والتكبير =====
+  function setTf(x, y, s) {
+    cv.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + s + ')';
+  }
+  function follow() {
+    if (!on || !refLL || !cv) return;
+    try {
+      var p = map.latLngToContainerPoint(refLL);
+      var s = map.getZoomScale(map.getZoom(), refZoom);
+      setTf(p.x, p.y, s);
+    } catch (e) {}
+  }
+  function followAnim(e) {
+    if (!on || !refLL || !cv) return;
+    try {
+      var s = map.getZoomScale(e.zoom, refZoom);
+      var o = map._latLngToNewLayerPoint(refLL, e.zoom, e.center).add(map._getMapPanePos());
+      setTf(o.x, o.y, s);
+    } catch (er) {}
+  }
+
   function render() {
     raf = 0;
     if (!on || !g) return;
@@ -379,7 +394,11 @@
     paintColor();
     if (fronts) drawFronts();
     if (iso) drawIso();
-    if (window.LAND && LAND.ready()) LAND.clip(ctx, map, W, H); // قص اللون عند خط الساحل
+    if (window.LAND && LAND.ready()) LAND.clip(ctx, map, W, H);
+    // الرسم الجديد يطابق الخريطة الآن: نحفظ المرجع ونلغي التحويل
+    refLL = map.containerPointToLatLng([0, 0]);
+    refZoom = map.getZoom();
+    cv.style.transform = 'none';
   }
   function sched() {
     if (raf) return;
@@ -388,6 +407,8 @@
   function clearCv() {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cv.width, cv.height);
+    cv.style.transform = 'none';
+    refLL = null;
   }
   function updateTime() {
     var h = Math.round((base + st.f * step) / 3600000) * 3600000;
@@ -443,7 +464,7 @@
   function init(m) {
     map = m;
     cv = document.createElement('canvas');
-    cv.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:450';
+    cv.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:450;transform-origin:0 0';
     map.getContainer().appendChild(cv);
     ctx = cv.getContext('2d');
     ui = buildUI();
@@ -474,7 +495,8 @@
       ui.bFront.className = fronts ? 'on' : '';
       sched();
     };
-    map.on('movestart zoomstart', function () { if (on) clearCv(); });
+    map.on('move zoom', follow);
+    map.on('zoomanim', followAnim);
     map.on('moveend zoomend', function () { if (on) { geoDirty = true; sched(); } });
     map.on('resize', function () { if (on) { geoDirty = true; sched(); } });
     map.on('click', function (e) {
