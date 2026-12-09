@@ -134,6 +134,10 @@ var FILL_MIN_PX = 40;
 var FILL_MAX_PX = 300;
 var BLUR_PX = 4;
 
+/* دمج ناعم بين طبقة الجزائر (دقة عالية) والطبقة العامة: عرض التدرج بالبكسل.
+   رقم أكبر = دمج أنعم (وأبطأ قليلاً) */
+var FEATHER_PX = 28;
+
 function colorAt(t) {
   t = Math.max(0, Math.min(1, t));
   for (var i = 1; i < STOPS.length; i++) {
@@ -407,6 +411,34 @@ function samp(p, lat, lon, out) {
   return 1;
 }
 
+/* تمويه صندوقي سريع (أفقي ثم عمودي) — يُستعمل لعمل حواف ناعمة عند دمج الطبقتين */
+function boxBlur(src, W, H, r) {
+  var tmp = new Float32Array(W * H);
+  var out = new Float32Array(W * H);
+  var P = new Float32Array(Math.max(W, H) + 1);
+  var x, y, x0, x1, y0, y1, row;
+  for (y = 0; y < H; y++) {
+    row = y * W;
+    P[0] = 0;
+    for (x = 0; x < W; x++) P[x + 1] = P[x] + src[row + x];
+    for (x = 0; x < W; x++) {
+      x0 = x - r; if (x0 < 0) x0 = 0;
+      x1 = x + r; if (x1 > W - 1) x1 = W - 1;
+      tmp[row + x] = (P[x1 + 1] - P[x0]) / (x1 - x0 + 1);
+    }
+  }
+  for (x = 0; x < W; x++) {
+    P[0] = 0;
+    for (y = 0; y < H; y++) P[y + 1] = P[y] + tmp[y * W + x];
+    for (y = 0; y < H; y++) {
+      y0 = y - r; if (y0 < 0) y0 = 0;
+      y1 = y + r; if (y1 > H - 1) y1 = H - 1;
+      out[y * W + x] = (P[y1 + 1] - P[y0]) / (y1 - y0 + 1);
+    }
+  }
+  return out;
+}
+
 function sweep(d, v, a, sea, W, H, R) {
   var i, j, x, y, nd;
   for (var pass = 0; pass < 2; pass++) {
@@ -496,25 +528,55 @@ var AutoChlLayer = L.Layer.extend({
     for (var i = 0; i < W; i++) lons[i] = m.containerPointToLatLng(L.point(i + 0.5, 0)).lng;
     for (var j = 0; j < H; j++) lats[j] = m.containerPointToLatLng(L.point(0, j + 0.5)).lat;
 
-    var vals = new Float32Array(W * H);
-    var ages = new Float32Array(W * H);
+    var N0 = W * H;
+    var vals = new Float32Array(N0);
+    var ages = new Float32Array(N0);
+    var vG = new Float32Array(N0), aG = new Float32Array(N0);
+    var vD = new Float32Array(N0), aD = new Float32Array(N0);
+    var okD = new Float32Array(N0);
     var out = [0, 0];
     var count = 0;
+    var anyD = false;
     for (var y = 0; y < H; y++) {
       var lat = lats[y];
       for (var xx = 0; xx < W; xx++) {
         var k = y * W + xx;
         var lon = lons[xx];
-        var r = -1;
-        if (chlDz) r = samp(chlDz.p, lat, lon, out);
-        if (r !== 1) r = samp(genP, lat, lon, out);
-        if (r === 1) {
-          vals[k] = out[0];
-          ages[k] = out[1];
-          count++;
+        var rD = -1;
+        if (chlDz) rD = samp(chlDz.p, lat, lon, out);
+        if (rD === 1) {
+          vD[k] = out[0]; aD[k] = out[1]; okD[k] = 1; anyD = true;
         } else {
-          vals[k] = NaN;
+          vD[k] = NaN; okD[k] = 0;
         }
+        var rG = samp(genP, lat, lon, out);
+        if (rG === 1) {
+          vG[k] = out[0]; aG[k] = out[1];
+        } else {
+          vG[k] = NaN;
+        }
+      }
+    }
+
+    /* دمج ناعم: قرب حدود طبقة الجزائر (أو حيث تنقصها قياسات) ننتقل تدريجياً إلى الطبقة العامة */
+    var soft = anyD ? boxBlur(okD, W, H, FEATHER_PX) : null;
+    for (var q0 = 0; q0 < N0; q0++) {
+      var hasD = vD[q0] === vD[q0];
+      var hasG = vG[q0] === vG[q0];
+      if (hasD && hasG) {
+        var aw = (soft[q0] - 0.5) * 2;
+        if (aw < 0) aw = 0;
+        if (aw > 1) aw = 1;
+        aw = aw * aw * (3 - 2 * aw);
+        vals[q0] = aw * vD[q0] + (1 - aw) * vG[q0];
+        ages[q0] = aw > 0.5 ? aD[q0] : aG[q0];
+        count++;
+      } else if (hasD) {
+        vals[q0] = vD[q0]; ages[q0] = aD[q0]; count++;
+      } else if (hasG) {
+        vals[q0] = vG[q0]; ages[q0] = aG[q0]; count++;
+      } else {
+        vals[q0] = NaN;
       }
     }
 
