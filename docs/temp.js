@@ -353,19 +353,23 @@
   function setTf(x, y, s) {
     cv.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + s + ')';
   }
+  // أثناء السحب أو قرص الأصابع: تتبّع فوري بلا حركة ناعمة
   function follow() {
     if (!on || !refLL || !cv) return;
     try {
       var p = map.latLngToContainerPoint(refLL);
       var s = map.getZoomScale(map.getZoom(), refZoom);
+      cv.style.transition = 'none';
       setTf(p.x, p.y, s);
     } catch (e) {}
   }
+  // أثناء حركة الزوم: نفس الحركة الناعمة التي تستعملها الخريطة
   function followAnim(e) {
     if (!on || !refLL || !cv) return;
     try {
       var s = map.getZoomScale(e.zoom, refZoom);
       var o = map._latLngToNewLayerPoint(refLL, e.zoom, e.center).add(map._getMapPanePos());
+      cv.style.transition = 'transform 0.25s cubic-bezier(0,0,0.25,1)';
       setTf(o.x, o.y, s);
     } catch (er) {}
   }
@@ -395,9 +399,9 @@
     if (fronts) drawFronts();
     if (iso) drawIso();
     if (window.LAND && LAND.ready()) LAND.clip(ctx, map, W, H);
-    // الرسم الجديد يطابق الخريطة الآن: نحفظ المرجع ونلغي التحويل
     refLL = map.containerPointToLatLng([0, 0]);
     refZoom = map.getZoom();
+    cv.style.transition = 'none';
     cv.style.transform = 'none';
   }
   function sched() {
@@ -407,6 +411,7 @@
   function clearCv() {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cv.width, cv.height);
+    cv.style.transition = 'none';
     cv.style.transform = 'none';
     refLL = null;
   }
