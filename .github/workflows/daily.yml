@@ -7,6 +7,6 @@
 {"uses": "actions/setup-python@v5", "with": {"python-version": "3.11"}},
 {"run": "pip install copernicusmarine xarray netcdf4 numpy"},
 {"run": "python backend/fetch_chl.py", "env": {"COPERNICUS_USERNAME": "${{ secrets.COPERNICUS_USERNAME }}", "COPERNICUS_PASSWORD": "${{ secrets.COPERNICUS_PASSWORD }}"}},
-{"name": "Save result", "run": "git config user.name github-actions && git config user.email actions@github.com && git add docs/chl_latest.json docs/chl_dz.json && (git commit -m 'Daily chlorophyll update' || echo 'No changes') && git pull --rebase && git push"}
+{"name": "Save result", "run": "git config user.name github-actions && git config user.email actions@github.com && git add docs/chl_*.json && (git commit -m 'Daily chlorophyll update' || echo 'No changes') && git pull --rebase && git push"}
 ]}}
 }
