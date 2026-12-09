@@ -136,7 +136,7 @@ var BLUR_PX = 4;
 
 /* دمج ناعم بين طبقة الجزائر (دقة عالية) والطبقة العامة: عرض التدرج بالبكسل.
    رقم أكبر = دمج أنعم (وأبطأ قليلاً) */
-var FEATHER_PX = 50;
+var FEATHER_PX = 28;
 
 function colorAt(t) {
   t = Math.max(0, Math.min(1, t));
@@ -476,23 +476,40 @@ var AutoChlLayer = L.Layer.extend({
       c.style.left = '0';
       c.style.top = '0';
       c.style.pointerEvents = 'none';
+      c.className = 'leaflet-zoom-animated';
       this._c = c;
       this._x = c.getContext('2d');
       this._offc = document.createElement('canvas');
       this._mk = document.createElement('canvas');
     }
     m.getPane('overlayPane').appendChild(this._c);
-    m.on('moveend resize zoomend', this._draw, this);
-    m.on('zoomstart', this._hide, this);
+    m.on('moveend resize', this._draw, this);
+    m.on('zoom', this._onZoom, this);
+    m.on('zoomanim', this._onZoomAnim, this);
     this._draw();
   },
   onRemove: function (m) {
-    m.off('moveend resize zoomend', this._draw, this);
-    m.off('zoomstart', this._hide, this);
+    m.off('moveend resize', this._draw, this);
+    m.off('zoom', this._onZoom, this);
+    m.off('zoomanim', this._onZoomAnim, this);
     if (this._c.parentNode) this._c.parentNode.removeChild(this._c);
   },
-  _hide: function () {
-    this._c.style.visibility = 'hidden';
+  /* أثناء التقريب (بالإصبعين أو الأزرار) لا نخفي الطبقة: نكبّر الصورة الحالية مؤقتاً
+     ثم تُعاد الدقة الكاملة عند رفع اليد */
+  _place: function (fn) {
+    if (!this._tl || !this._br || !this._W) return;
+    var nw = fn(this._tl), se = fn(this._br);
+    var sc = (se.x - nw.x) / this._W;
+    if (!(sc > 0)) return;
+    L.DomUtil.setTransform(this._c, nw, sc);
+  },
+  _onZoom: function () {
+    var m = this._map;
+    this._place(function (ll) { return m.latLngToLayerPoint(ll); });
+  },
+  _onZoomAnim: function (e) {
+    var m = this._map;
+    this._place(function (ll) { return m._latLngToNewLayerPoint(ll, e.zoom, e.center); });
   },
   _sea: function (W, H) {
     if (!(window.LAND && LAND.ready())) return null;
@@ -521,6 +538,9 @@ var AutoChlLayer = L.Layer.extend({
     c.style.width = W + 'px';
     c.style.height = H + 'px';
     L.DomUtil.setPosition(c, m.containerPointToLayerPoint([0, 0]));
+    this._tl = m.containerPointToLatLng(L.point(0, 0));
+    this._br = m.containerPointToLatLng(L.point(W, H));
+    this._W = W;
     x.setTransform(dpr, 0, 0, dpr, 0, 0);
     x.clearRect(0, 0, W, H);
 
