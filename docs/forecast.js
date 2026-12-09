@@ -1,6 +1,7 @@
 /* forecast.js
    تيارات وأمواج متحركة بأسلوب Windy (توقعات 72 ساعة).
-   ألوان زاهية + حركة بطيئة وسلسة. */
+   ألوان زاهية + حركة بطيئة وسلسة.
+   الصورة تبقى ظاهرة وتتبع الخريطة أثناء التقريب والتحريك. */
 (function () {
   'use strict';
 
@@ -19,6 +20,8 @@
   var seaMask = null, seaArr = null, seaW = 0, seaH = 0;
   var maskOK = false, drawAnyway = false;
   var VIEW = null, viewVer = 0;
+  var HELD = null;   // المشهد الذي رُسمت به الصورة الظاهرة حالياً
+  var MOVING = false; // الخريطة تتحرك الآن: نوقف الرسم ونُبقي الصورة
 
   function isSea(x, y) {
     if (!maskOK || !seaArr) return true;
@@ -27,6 +30,7 @@
     return seaArr[yi * seaW + xi] === 1;
   }
   function canDraw() {
+    if (MOVING) return false;
     if (maskOK) return true;
     return drawAnyway && !(window.LAND && LAND.ready());
   }
@@ -197,7 +201,7 @@
 
   function mkCanvas(container, z) {
     var c = document.createElement('canvas');
-    c.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:' + z;
+    c.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0;z-index:' + z;
     container.appendChild(c);
     return c;
   }
@@ -219,6 +223,7 @@
     this.ovF = -99;
     this.ovDirty = true;
     this.stagger = true;
+    this.xf = false;
     var c = map.getContainer();
     this.ov = mkCanvas(c, z - 2);
     this.ox = this.ov.getContext('2d');
@@ -228,8 +233,26 @@
     this.sx = this.small.getContext('2d');
     this.resize();
   }
+  // تحريك/تكبير الصورة الحالية لتتبع الخريطة أثناء اللمس (بدون إعادة رسم)
+  Flow.prototype.xform = function (tx, ty, sc, anim) {
+    var t = 'translate(' + tx + 'px,' + ty + 'px) scale(' + sc + ')';
+    var tr = anim ? 'transform 0.25s cubic-bezier(0,0,0.25,1)' : 'none';
+    this.cv.style.transition = tr;
+    this.ov.style.transition = tr;
+    this.cv.style.transform = t;
+    this.ov.style.transform = t;
+    this.xf = true;
+  };
+  Flow.prototype.xclear = function () {
+    this.cv.style.transition = 'none';
+    this.ov.style.transition = 'none';
+    this.cv.style.transform = '';
+    this.ov.style.transform = '';
+    this.xf = false;
+  };
   Flow.prototype.resize = function () {
     var c = this.map.getContainer(), W = c.clientWidth, H = c.clientHeight;
+    this.xclear();
     this.cv.width = Math.round(W * DPR);
     this.cv.height = Math.round(H * DPR);
     this.cv.style.width = W + 'px';
@@ -247,6 +270,7 @@
     this.ox.clearRect(0, 0, this.ov.width, this.ov.height);
   };
   Flow.prototype.reset = function () {
+    this.xclear();
     this.clear();
     this.geoVer = -1;
     this.ovDirty = true;
@@ -489,6 +513,9 @@
     }
     this.step(k);
     this.draw();
+    // الصورة الجديدة رُسمت بالمشهد الحالي: نُلغي أي تكبير/تحريك مؤقت
+    HELD = VIEW;
+    if (this.xf) this.xclear();
   };
 
   // ===== الواجهة =====
@@ -657,6 +684,7 @@
       var W = c.clientWidth, H = c.clientHeight;
       if (!W || !H) return;
       VIEW = makeView(map, W, H);
+      MOVING = false;
     }
 
     // بناء قناع البحر للمشهد الحالي
@@ -681,6 +709,7 @@
       seaH = H;
       VIEW = makeView(map, W, H);
       maskOK = true;
+      MOVING = false;
     }
     function onViewChange() {
       if (window.LAND && LAND.ready()) buildMask();
@@ -703,18 +732,37 @@
     }
     ensureLand();
 
-    function clearAll() {
+    // أثناء اللمس: نوقف الرسم ونُبقي الصورة ظاهرة ونحرّكها/نكبّرها لتتبع الخريطة
+    function freeze() {
       maskOK = false;
-      VIEW = null;
-      if (curFlow) curFlow.clear();
-      if (wavFlow) wavFlow.clear();
+      MOVING = true;
     }
-    map.on('movestart zoomstart move zoom', clearAll);
+    function track(anim, zoom, center) {
+      if (!HELD) return;
+      var c = map.getContainer();
+      var W = c.clientWidth, H = c.clientHeight;
+      var z = (zoom !== undefined) ? zoom : map.getZoom();
+      var ctr = center || map.getCenter();
+      var s2 = 256 * Math.pow(2, z);
+      var tlx = (ctr.lng + 180) / 360 * s2 - W / 2;
+      var tly = mercY(ctr.lat) * s2 - H / 2;
+      var sc = s2 / HELD.s;
+      var tx = HELD.ox * sc - tlx;
+      var ty = HELD.oy * sc - tly;
+      if (curFlow) curFlow.xform(tx, ty, sc, anim);
+      if (wavFlow) wavFlow.xform(tx, ty, sc, anim);
+    }
+    map.on('movestart zoomstart', freeze);
+    map.on('move zoom', function () { freeze(); track(false); });
+    map.on('zoomanim', function (e) { freeze(); track(true, e.zoom, e.center); });
     map.on('moveend zoomend', scheduleMask);
     map.on('resize', function () {
-      clearAll();
-      if (curFlow) curFlow.resize();
-      if (wavFlow) wavFlow.resize();
+      maskOK = false;
+      MOVING = false;
+      VIEW = null;
+      HELD = null;
+      if (curFlow) { curFlow.resize(); curFlow.clear(); }
+      if (wavFlow) { wavFlow.resize(); wavFlow.clear(); }
       scheduleMask();
     });
 
