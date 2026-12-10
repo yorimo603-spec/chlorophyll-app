@@ -1,6 +1,6 @@
 /* forecast.js
    تيارات وأمواج متحركة بأسلوب Windy (توقعات 72 ساعة).
-   ألوان زاهية + حركة بطيئة وسلسة.
+   التيارات: مقياس Windy (km/h) + شفافية تتبع الزوم + أسماء فوق الألوان.
    الصورة تبقى ظاهرة وتتبع الخريطة أثناء التقريب والتحريك. */
 (function () {
   'use strict';
@@ -10,7 +10,7 @@
   var CELL = 10;        // حجم خلية شبكة السرعات (بكسل)
   var TL = 60;          // طول سجل الأثر (إطارات)
   var STRIDE = 3;       // كل كم إطار نضع رأس خط في الأثر
-  var OV_ALPHA = 215;   // قوة تلوين الخلفية (0 = بدون، 255 = كامل)
+  var OV_ALPHA = 235;   // قوة تلوين الخلفية (0 = بدون، 255 = كامل)
   var ALPHAS = [0.95, 0.65, 0.38, 0.16];
   var LINE_RGB = '255,255,235';
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -36,8 +36,19 @@
   }
 
   // ===== الألوان (أسلوب Windy) =====
-  var CUR_STOPS = [[0, '#3b2a9a'], [0.4, '#2f6fe0'], [0.75, '#38b86a'], [1.2, '#a6d34a'], [1.57, '#f0d84a'], [1.94, '#f2872e'], [2.5, '#e0334f'], [3.1, '#b0359e']];
+  // التيارات: محور الموضع 0..5 يطابق تسميات Windy بالتباعد المتساوي
+  var CUR_KM = [0, 0.7, 1.4, 2.9, 3.6, 5.8];
+  var CUR_STOPS = [[0, '#46379a'], [1, '#2f6fd8'], [1.5, '#2fa6b0'], [2, '#3db35a'], [2.5, '#c9d84a'], [3, '#f0a03a'], [3.5, '#e0504a'], [4, '#b8368f'], [5, '#8e7aa8']];
   var WAV_STOPS = [[0, '#3b2a9a'], [0.5, '#2f6fe0'], [1, '#2bb3b0'], [1.5, '#38b86a'], [2, '#e6d24a'], [3, '#f2872e'], [4, '#d93a5e']];
+
+  // تحويل السرعة (km/h) إلى موضع على مقياس Windy (0..5)
+  function curPos(k) {
+    if (!(k > 0)) return 0;
+    for (var i = 1; i < CUR_KM.length; i++) {
+      if (k <= CUR_KM[i]) return (i - 1) + (k - CUR_KM[i - 1]) / (CUR_KM[i] - CUR_KM[i - 1]);
+    }
+    return CUR_KM.length - 1;
+  }
 
   function hex2rgb(h) {
     return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)];
@@ -233,6 +244,12 @@
     this.sx = this.small.getContext('2d');
     this.resize();
   }
+  // درجة تلاشي الألوان مع الزوم (التيارات فقط): 0 = بعيد، 1 = قريب جداً
+  Flow.prototype.zoomFade = function () {
+    if (this.kind !== 'cur') return 0;
+    var f = (this.map.getZoom() - 8) / 4;
+    return f < 0 ? 0 : (f > 1 ? 1 : f);
+  };
   // تحريك/تكبير الصورة الحالية لتتبع الخريطة أثناء اللمس (بدون إعادة رسم)
   Flow.prototype.xform = function (tx, ty, sc, anim) {
     var t = 'translate(' + tx + 'px,' + ty + 'px) scale(' + sc + ')';
@@ -276,7 +293,8 @@
     this.ovDirty = true;
   };
   Flow.prototype.alloc = function () {
-    var n = Math.round(Math.max(500, Math.min(2000, VIEW.W * VIEW.H / this.dens)));
+    var zf = this.zoomFade();
+    var n = Math.round(Math.max(300, Math.min(2000, VIEW.W * VIEW.H / this.dens * (1 - 0.5 * zf))));
     this.n = n;
     this.px = new Float32Array(n);
     this.py = new Float32Array(n);
@@ -311,6 +329,7 @@
     this.small.height = gh;
     this.img = this.sx.createImageData(gw, gh);
     this.geoVer = v.ver;
+    this.ov.style.opacity = this.kind === 'cur' ? (1 - 0.72 * this.zoomFade()).toFixed(2) : '';
     this.alloc();
   };
   Flow.prototype.buildRaster = function (f) {
@@ -341,7 +360,7 @@
                 px *= zf;
                 vxA[idx] = u / s * px;
                 vyA[idx] = -vv / s * px;
-                this.setColor(dt, p, pal, s * KN);
+                this.setColor(dt, p, pal, curPos(s * 3.6));
                 ok = true;
               }
             }
@@ -549,6 +568,18 @@
       '<div class="fbar" style="background:' + gradient(stops) + '"></div>' +
       '<div class="fnums">' + nums + '</div>';
   }
+  // شريط ألوان التيارات بمقياس Windy (تباعد متساوي بين الأرقام)
+  function legendCur() {
+    var nums = '', n = CUR_KM.length - 1;
+    for (var i = 0; i <= n; i++) {
+      var p = i / n * 100;
+      var tr = i === 0 ? '0' : (i === n ? '-100%' : '-50%');
+      nums += '<span style="position:absolute;left:' + p + '%;transform:translateX(' + tr + ')">' + CUR_KM[i] + '</span>';
+    }
+    return '<div class="ft">سرعة التيار (km/h)</div>' +
+      '<div class="fbar" style="background:' + gradient(CUR_STOPS) + '"></div>' +
+      '<div class="fnums">' + nums + '</div>';
+  }
   function buildUI() {
     var st = document.createElement('style');
     st.textContent =
@@ -624,7 +655,7 @@
     ui.slider.max = nF;
     ui.slider.value = st.f;
     var LEG = {
-      cur: legendHTML('سرعة التيار (عقدة)', CUR_STOPS, ['0', '0.5', '1', '1.5', '2', '3']),
+      cur: legendCur(),
       wav: legendHTML('ارتفاع الموج (متر)', WAV_STOPS, ['0', '1', '2', '3', '4'])
     };
     var HINT = 'اضغط على الخريطة لقراءة القيمة.';
@@ -640,6 +671,30 @@
       if (s !== lastLabel) { ui.time.textContent = s; lastLabel = s; }
     }
     updateTime();
+
+    // ===== أسماء المدن والحدود فوق الألوان (للتيارات) =====
+    var LM = null, LD = null;
+    function syncL() {
+      if (!LM || !LD) return;
+      LM.invalidateSize(false);
+      LM.setView(map.getCenter(), map.getZoom(), { animate: false, reset: true });
+    }
+    function labelsOn() {
+      try {
+        if (!LM) {
+          LD = document.createElement('div');
+          LD.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:453;background:transparent';
+          map.getContainer().appendChild(LD);
+          LM = L.map(LD, { zoomControl: false, attributionControl: false, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, tap: false, zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false, inertia: false, zoomSnap: map.options.zoomSnap, zoomDelta: map.options.zoomDelta });
+          LD.style.background = 'transparent';
+          L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(LM);
+        }
+        LD.style.display = 'block';
+        LD.style.visibility = 'visible';
+        syncL();
+      } catch (e) {}
+    }
+    function labelsOff() { if (LD) LD.style.display = 'none'; }
 
     function refresh() {
       ui.body.style.display = (st.layer && !st.min) ? 'block' : 'none';
@@ -659,6 +714,7 @@
       ui.leg.innerHTML = w ? LEG[w] : '';
       ui.read.innerHTML = w ? HINT : '';
       if (w) st.min = false;
+      if (w === 'cur') labelsOn(); else labelsOff();
       refresh();
     }
     ui.bCur.onclick = function () { setLayer(st.layer === 'cur' ? null : 'cur'); };
@@ -756,6 +812,13 @@
     map.on('move zoom', function () { freeze(); track(false); });
     map.on('zoomanim', function (e) { freeze(); track(true, e.zoom, e.center); });
     map.on('moveend zoomend', scheduleMask);
+    // الأسماء والحدود: تختفي أثناء التحريك ثم تعود في مكانها الصحيح
+    map.on('movestart zoomstart', function () {
+      if (LD && LD.style.display !== 'none') LD.style.visibility = 'hidden';
+    });
+    map.on('moveend zoomend', function () {
+      if (LD && LD.style.display !== 'none') { syncL(); LD.style.visibility = 'visible'; }
+    });
     map.on('resize', function () {
       maskOK = false;
       MOVING = false;
@@ -777,8 +840,8 @@
         } else {
           var sp = Math.sqrt(u * u + v * v);
           var to = (Math.atan2(u, v) * 180 / Math.PI + 360) % 360;
-          parts.push('🌀 التيار: <b>' + (sp * KN).toFixed(2) + ' عقدة</b> (' + sp.toFixed(2) +
-            ' م/ث) نحو ' + compass(to) + ' ' + Math.round(to) + '°');
+          parts.push('🌀 التيار: <b>' + (sp * 3.6).toFixed(1) + ' km/h</b> (' + (sp * KN).toFixed(2) +
+            ' عقدة) نحو ' + compass(to) + ' ' + Math.round(to) + '°');
         }
       }
       if (wav && wavFlow.on) {
