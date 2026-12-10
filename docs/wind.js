@@ -1,5 +1,5 @@
 (function(){
-var CELL=8,KM=1.852,OA=232,D=null,T=0,on=false,cv,cx,ov,ox,raf=null,W=0,H=0,fw=0,fh=0,fu,fv,fm,P=[],tmr=null,last=0,LM=null,LD=null;
+var CELL=8,KM=1.852,OA=240,KS=0.045,D=null,T=0,on=false,cv,cx,ov,ox,raf=null,W=0,H=0,fw=0,fh=0,fu,fv,fm,P=[],tmr=null,last=0,LM=null,LD=null;
 var ST=[[0,98,110,190],[10,62,128,196],[20,56,172,170],[35,78,184,84],[45,185,200,60],[55,238,170,55],[62,238,110,50],[70,218,60,100],[85,170,60,160],[100,120,70,170]];
 var LUT=[];
 for(var i=0;i<=110;i++){var a=ST[0],b=ST[ST.length-1];
@@ -51,17 +51,17 @@ function rst(p){
   p.x=Math.random()*W;p.y=Math.random()*H;
   if(fm[((p.y/CELL)|0)*fw+((p.x/CELL)|0)])break;
  }
- p.a=60+Math.random()*70;
+ p.a=50+Math.random()*60;
 }
 function frame(t){
  var dt=Math.min(50,t-last);last=t;
  if(dt>0){
   var f=dt/16.7;
   cx.globalCompositeOperation='destination-in';
-  cx.fillStyle='rgba(0,0,0,'+Math.pow(0.88,f).toFixed(3)+')';
+  cx.fillStyle='rgba(0,0,0,'+Math.pow(0.91,f).toFixed(3)+')';
   cx.fillRect(0,0,W,H);
   cx.globalCompositeOperation='source-over';
-  cx.strokeStyle='rgba(255,255,255,0.7)';cx.lineWidth=1.1;cx.lineCap='round';
+  cx.strokeStyle='rgba(255,255,255,0.8)';cx.lineWidth=1;cx.lineCap='round';
   cx.beginPath();
   for(var n=0;n<P.length;n++){
    var p=P[n];
@@ -73,8 +73,7 @@ function frame(t){
    var ax=gx-i,ay=gy-j,
    u=(fu[k]*(1-ax)+fu[k+1]*ax)*(1-ay)+(fu[k+fw]*(1-ax)+fu[k+fw+1]*ax)*ay,
    v=(fv[k]*(1-ax)+fv[k+1]*ax)*(1-ay)+(fv[k+fw]*(1-ax)+fv[k+fw+1]*ax)*ay,
-   s=Math.sqrt(u*u+v*v)+0.001,L2=(0.4+s*0.028)*f,
-   X=p.x+u/s*L2,Y=p.y-v/s*L2;
+   X=p.x+u*KS*f,Y=p.y-v*KS*f;
    cx.moveTo(p.x,p.y);cx.lineTo(X,Y);p.x=X;p.y=Y;p.a-=f;
   }
   cx.stroke();
@@ -92,7 +91,7 @@ function start(){
  cv.style.width=W+'px';cv.style.height=H+'px';cv.style.display='block';
  cx.clearRect(0,0,W,H);
  field();drawOverlay();ov.style.display='block';
- var n=Math.min(3000,Math.round(W*H/220));P=[];
+ var n=Math.min(2500,Math.round(W*H/250));P=[];
  for(var i=0;i<n;i++){var p={};rst(p);P.push(p);}
  last=performance.now();raf=requestAnimationFrame(frame);
 }
