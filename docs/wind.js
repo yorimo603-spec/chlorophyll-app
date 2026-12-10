@@ -90,8 +90,10 @@ function start(){
  cx.setTransform(dpr,0,0,dpr,0,0);
  cv.style.width=W+'px';cv.style.height=H+'px';cv.style.display='block';
  cx.clearRect(0,0,W,H);
+ var zf=Math.min(1,Math.max(0,(map.getZoom()-8)/4));
+ ov.style.opacity=(1-0.72*zf).toFixed(2);
  field();drawOverlay();ov.style.display='block';
- var n=Math.min(2500,Math.round(W*H/250));P=[];
+ var n=Math.min(2500,Math.round(W*H/250*(1-0.6*zf)));P=[];
  for(var i=0;i<n;i++){var p={};rst(p);P.push(p);}
  last=performance.now();raf=requestAnimationFrame(frame);
 }
