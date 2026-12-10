@@ -99,19 +99,22 @@ function later(){clearTimeout(tmr);tmr=setTimeout(function(){if(on)start();},120
 function lab(){
  document.getElementById('wlab').textContent=new Date(Date.parse(D.times[T]+'Z')).toLocaleString('ar-DZ',{weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false});
 }
-function syncL(){if(LM&&LD&&LD.style.display!=='none')LM.setView(map.getCenter(),map.getZoom(),{animate:false});}
+function syncL(){
+ if(!LM||!LD)return;
+ LM.invalidateSize(false);
+ LM.setView(map.getCenter(),map.getZoom(),{animate:false,reset:true});
+}
 function labelsOn(){
  try{
   if(!LM){
    LD=document.createElement('div');
    LD.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:452;background:transparent';
    map.getContainer().appendChild(LD);
-   LM=L.map(LD,{zoomControl:false,attributionControl:false,dragging:false,touchZoom:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,tap:false,zoomAnimation:false,fadeAnimation:false,inertia:false});
+   LM=L.map(LD,{zoomControl:false,attributionControl:false,dragging:false,touchZoom:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,tap:false,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false,inertia:false,zoomSnap:map.options.zoomSnap,zoomDelta:map.options.zoomDelta});
    LD.style.background='transparent';
    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19}).addTo(LM);
-   map.on('move zoom moveend zoomend',syncL);
   }
-  LD.style.display='block';LM.invalidateSize();syncL();
+  LD.style.display='block';LD.style.visibility='visible';syncL();
  }catch(e){}
 }
 function labelsOff(){if(LD)LD.style.display='none';}
@@ -159,6 +162,7 @@ document.getElementById('wbtn').onclick=function(){
 };
 document.getElementById('wprev').onclick=function(){if(!D)return;T=Math.max(0,T-1);lab();field();drawOverlay();};
 document.getElementById('wnext').onclick=function(){if(!D)return;T=Math.min(D.times.length-1,T+1);lab();field();drawOverlay();};
-map.on('movestart zoomstart',function(){if(on)hide();});
+map.on('movestart zoomstart',function(){if(on){hide();if(LD)LD.style.visibility='hidden';}});
+map.on('moveend zoomend',function(){if(on){syncL();if(LD)LD.style.visibility='visible';}});
 map.on('moveend zoomend resize',function(){if(on)later();});
 })();
