@@ -1,6 +1,6 @@
 import json, time, urllib.request
 
-LON0, LON1, LAT0, LAT1, STEP = -5.5, 36.0, 30.5, 45.5, 1.5
+LON0, LON1, LAT0, LAT1, STEP = -10.0, 38.0, 19.0, 46.0, 1.5
 HOURS, TIME_STEP, BATCH = 72, 6, 50
 
 lons, x = [], LON0
@@ -12,11 +12,11 @@ while y <= LAT1:
 pts = [(la, lo) for la in lats for lo in lons]
 
 def get(url):
-    for i in range(4):
+    for i in range(5):
         try:
             return json.load(urllib.request.urlopen(url, timeout=60))
         except Exception as e:
-            print("retry", e); time.sleep(5 * (i + 1))
+            print("retry", e); time.sleep(20 * (i + 1))
     raise SystemExit("failed")
 
 out, times = [], None
@@ -39,7 +39,7 @@ for i in range(0, len(pts), BATCH):
                     "s": [round(v, 1) for v in h["wind_speed_10m"][0:n:TIME_STEP]],
                     "d": [round(v) for v in h["wind_direction_10m"][0:n:TIME_STEP]],
                     "p": [round(v, 1) for v in h["pressure_msl"][0:n:TIME_STEP]]})
-    time.sleep(1)
+    time.sleep(6)
 
 json.dump({"times": times, "lons": lons, "lats": lats, "points": out},
           open("docs/wind_latest.json", "w"), separators=(",", ":"))
