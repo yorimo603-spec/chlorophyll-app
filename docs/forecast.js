@@ -1,6 +1,6 @@
 /* forecast.js
    تيارات وأمواج متحركة بأسلوب Windy (توقعات 72 ساعة).
-   التيارات: مقياس Windy (km/h) + شفافية تتبع الزوم + أسماء فوق الألوان.
+   التيارات والأمواج: مقياس Windy + شفافية تتبع الزوم + أسماء فوق الألوان.
    الصورة تبقى ظاهرة وتتبع الخريطة أثناء التقريب والتحريك. */
 (function () {
   'use strict';
@@ -36,18 +36,20 @@
   }
 
   // ===== الألوان (أسلوب Windy) =====
-  // التيارات: محور الموضع 0..5 يطابق تسميات Windy بالتباعد المتساوي
+  // التيارات (km/h): محور الموضع 0..5 يطابق تسميات Windy بالتباعد المتساوي
   var CUR_KM = [0, 0.7, 1.4, 2.9, 3.6, 5.8];
   var CUR_STOPS = [[0, '#46379a'], [1, '#2f6fd8'], [1.5, '#2fa6b0'], [2, '#3db35a'], [2.5, '#c9d84a'], [3, '#f0a03a'], [3.5, '#e0504a'], [4, '#b8368f'], [5, '#8e7aa8']];
-  var WAV_STOPS = [[0, '#3b2a9a'], [0.5, '#2f6fe0'], [1, '#2bb3b0'], [1.5, '#38b86a'], [2, '#e6d24a'], [3, '#f2872e'], [4, '#d93a5e']];
+  // الأمواج (متر): محور الموضع 0..6 يطابق تسميات Windy بالتباعد المتساوي
+  var WAV_M = [0, 0.5, 1, 1.5, 2, 6, 9];
+  var WAV_STOPS = [[0, '#3a86c8'], [1, '#62c3dc'], [2, '#4fb0dc'], [3, '#3c76d0'], [4, '#4a4cc4'], [5, '#d8466e'], [6, '#c8a0b0']];
 
-  // تحويل السرعة (km/h) إلى موضع على مقياس Windy (0..5)
-  function curPos(k) {
-    if (!(k > 0)) return 0;
-    for (var i = 1; i < CUR_KM.length; i++) {
-      if (k <= CUR_KM[i]) return (i - 1) + (k - CUR_KM[i - 1]) / (CUR_KM[i] - CUR_KM[i - 1]);
+  // تحويل قيمة إلى موضع على مقياس Windy (تباعد متساوي بين التسميات)
+  function scalePos(a, v) {
+    if (!(v > 0)) return 0;
+    for (var i = 1; i < a.length; i++) {
+      if (v <= a[i]) return (i - 1) + (v - a[i - 1]) / (a[i] - a[i - 1]);
     }
-    return CUR_KM.length - 1;
+    return a.length - 1;
   }
 
   function hex2rgb(h) {
@@ -244,9 +246,8 @@
     this.sx = this.small.getContext('2d');
     this.resize();
   }
-  // درجة تلاشي الألوان مع الزوم (التيارات فقط): 0 = بعيد، 1 = قريب جداً
+  // درجة تلاشي الألوان مع الزوم: 0 = بعيد، 1 = قريب جداً
   Flow.prototype.zoomFade = function () {
-    if (this.kind !== 'cur') return 0;
     var f = (this.map.getZoom() - 8) / 4;
     return f < 0 ? 0 : (f > 1 ? 1 : f);
   };
@@ -329,7 +330,7 @@
     this.small.height = gh;
     this.img = this.sx.createImageData(gw, gh);
     this.geoVer = v.ver;
-    this.ov.style.opacity = this.kind === 'cur' ? (1 - 0.72 * this.zoomFade()).toFixed(2) : '';
+    this.ov.style.opacity = (1 - 0.72 * this.zoomFade()).toFixed(2);
     this.alloc();
   };
   Flow.prototype.buildRaster = function (f) {
@@ -360,7 +361,7 @@
                 px *= zf;
                 vxA[idx] = u / s * px;
                 vyA[idx] = -vv / s * px;
-                this.setColor(dt, p, pal, curPos(s * 3.6));
+                this.setColor(dt, p, pal, scalePos(CUR_KM, s * 3.6));
                 ok = true;
               }
             }
@@ -376,7 +377,7 @@
                 pw *= zf;
                 vxA[idx] = wu / m * pw;
                 vyA[idx] = -wv / m * pw;
-                this.setColor(dt, p, pal, h);
+                this.setColor(dt, p, pal, scalePos(WAV_M, h));
                 ok = true;
               }
             }
@@ -440,7 +441,7 @@
       var x = Math.random() * v.W, y = Math.random() * v.H;
       if (!isSea(x, y)) continue;
       if (!this.vel(x, y, o)) continue;
-      var mx = 150 + Math.random() * 120;
+      var mx = this.kind === 'wav' ? 70 + Math.random() * 60 : 150 + Math.random() * 120;
       this.px[i] = x;
       this.py[i] = y;
       this.max[i] = mx;
@@ -483,11 +484,13 @@
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, v.W, v.H);
     var paths = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+    var isWav = (this.kind === 'wav');
     for (var i = 0; i < this.n; i++) {
       var c = this.cnt[i];
       if (c < 2) continue;
       var m = c, rem = this.max[i] - this.age[i];
       if (rem < m) m = Math.floor(rem);
+      if (isWav && m > 26) m = 26;   // أمواج: شرطات قصيرة
       if (m < 2) continue;
       var base = i * TL, hd = this.hd[i];
       var ax = this.tx[base + hd], ay = this.ty[base + hd];
@@ -556,18 +559,6 @@
     for (var i = 0; i < stops.length; i++) parts.push(stops[i][1] + ' ' + (stops[i][0] / max * 100) + '%');
     return 'linear-gradient(to right,' + parts.join(',') + ')';
   }
-  function legendHTML(title, stops, labels) {
-    var max = stops[stops.length - 1][0];
-    var nums = '';
-    for (var i = 0; i < labels.length; i++) {
-      var p = parseFloat(labels[i]) / max * 100;
-      var tr = p <= 0 ? '0' : (p >= 100 ? '-100%' : '-50%');
-      nums += '<span style="position:absolute;left:' + p + '%;transform:translateX(' + tr + ')">' + labels[i] + '</span>';
-    }
-    return '<div class="ft">' + title + '</div>' +
-      '<div class="fbar" style="background:' + gradient(stops) + '"></div>' +
-      '<div class="fnums">' + nums + '</div>';
-  }
   // شريط ألوان التيارات بمقياس Windy (تباعد متساوي بين الأرقام)
   function legendCur() {
     var nums = '', n = CUR_KM.length - 1;
@@ -578,6 +569,18 @@
     }
     return '<div class="ft">سرعة التيار (km/h)</div>' +
       '<div class="fbar" style="background:' + gradient(CUR_STOPS) + '"></div>' +
+      '<div class="fnums">' + nums + '</div>';
+  }
+  // شريط ألوان الأمواج بمقياس Windy (0.5 / 1 / 1.5 / 2 / 6 / 9 م)
+  function legendWav() {
+    var nums = '', n = WAV_M.length - 1;
+    for (var i = 1; i <= n; i++) {
+      var p = i / n * 100;
+      var tr = i === n ? '-100%' : '-50%';
+      nums += '<span style="position:absolute;left:' + p + '%;transform:translateX(' + tr + ')">' + WAV_M[i] + '</span>';
+    }
+    return '<div class="ft">ارتفاع الموج (m)</div>' +
+      '<div class="fbar" style="background:' + gradient(WAV_STOPS) + '"></div>' +
       '<div class="fnums">' + nums + '</div>';
   }
   function buildUI() {
@@ -650,13 +653,13 @@
     if (st.f > nF) st.f = 0;
 
     var curFlow = cur ? new Flow(map, 'cur', cur, curOff, CUR_PAL, 260, 1.2, 452) : null;
-    var wavFlow = wav ? new Flow(map, 'wav', wav, wavOff, WAV_PAL, 330, 1.5, 452) : null;
+    var wavFlow = wav ? new Flow(map, 'wav', wav, wavOff, WAV_PAL, 380, 2.4, 452) : null;
 
     ui.slider.max = nF;
     ui.slider.value = st.f;
     var LEG = {
       cur: legendCur(),
-      wav: legendHTML('ارتفاع الموج (متر)', WAV_STOPS, ['0', '1', '2', '3', '4'])
+      wav: legendWav()
     };
     var HINT = 'اضغط على الخريطة لقراءة القيمة.';
     if (cur) ui.bCur.disabled = false;
@@ -672,7 +675,7 @@
     }
     updateTime();
 
-    // ===== أسماء المدن والحدود فوق الألوان (للتيارات) =====
+    // ===== أسماء المدن والحدود فوق الألوان =====
     var LM = null, LD = null;
     function syncL() {
       if (!LM || !LD) return;
@@ -714,7 +717,7 @@
       ui.leg.innerHTML = w ? LEG[w] : '';
       ui.read.innerHTML = w ? HINT : '';
       if (w) st.min = false;
-      if (w === 'cur') labelsOn(); else labelsOff();
+      if (w) labelsOn(); else labelsOff();
       refresh();
     }
     ui.bCur.onclick = function () { setLayer(st.layer === 'cur' ? null : 'cur'); };
