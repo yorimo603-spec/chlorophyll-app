@@ -1,5 +1,5 @@
 (function(){
-var CELL=8,KM=1.852,OA=165,D=null,T=0,on=false,cv,cx,ov,ox,raf=null,W=0,H=0,fw=0,fh=0,fu,fv,fm,P=[],tmr=null,last=0;
+var CELL=8,KM=1.852,OA=232,D=null,T=0,on=false,cv,cx,ov,ox,raf=null,W=0,H=0,fw=0,fh=0,fu,fv,fm,P=[],tmr=null,last=0,LM=null,LD=null;
 var ST=[[0,98,110,190],[10,62,128,196],[20,56,172,170],[35,78,184,84],[45,185,200,60],[55,238,170,55],[62,238,110,50],[70,218,60,100],[85,170,60,160],[100,120,70,170]];
 var LUT=[];
 for(var i=0;i<=110;i++){var a=ST[0],b=ST[ST.length-1];
@@ -51,17 +51,17 @@ function rst(p){
   p.x=Math.random()*W;p.y=Math.random()*H;
   if(fm[((p.y/CELL)|0)*fw+((p.x/CELL)|0)])break;
  }
- p.a=70+Math.random()*90;
+ p.a=60+Math.random()*70;
 }
 function frame(t){
  var dt=Math.min(50,t-last);last=t;
  if(dt>0){
   var f=dt/16.7;
   cx.globalCompositeOperation='destination-in';
-  cx.fillStyle='rgba(0,0,0,'+Math.pow(0.93,f).toFixed(3)+')';
+  cx.fillStyle='rgba(0,0,0,'+Math.pow(0.88,f).toFixed(3)+')';
   cx.fillRect(0,0,W,H);
   cx.globalCompositeOperation='source-over';
-  cx.strokeStyle='rgba(255,255,255,0.85)';cx.lineWidth=1.2;cx.lineCap='round';
+  cx.strokeStyle='rgba(255,255,255,0.7)';cx.lineWidth=1.1;cx.lineCap='round';
   cx.beginPath();
   for(var n=0;n<P.length;n++){
    var p=P[n];
@@ -92,7 +92,7 @@ function start(){
  cv.style.width=W+'px';cv.style.height=H+'px';cv.style.display='block';
  cx.clearRect(0,0,W,H);
  field();drawOverlay();ov.style.display='block';
- var n=Math.min(4000,Math.round(W*H/110));P=[];
+ var n=Math.min(3000,Math.round(W*H/220));P=[];
  for(var i=0;i<n;i++){var p={};rst(p);P.push(p);}
  last=performance.now();raf=requestAnimationFrame(frame);
 }
@@ -100,6 +100,22 @@ function later(){clearTimeout(tmr);tmr=setTimeout(function(){if(on)start();},120
 function lab(){
  document.getElementById('wlab').textContent=new Date(Date.parse(D.times[T]+'Z')).toLocaleString('ar-DZ',{weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false});
 }
+function syncL(){if(LM&&LD&&LD.style.display!=='none')LM.setView(map.getCenter(),map.getZoom(),{animate:false});}
+function labelsOn(){
+ try{
+  if(!LM){
+   LD=document.createElement('div');
+   LD.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:452;background:transparent';
+   map.getContainer().appendChild(LD);
+   LM=L.map(LD,{zoomControl:false,attributionControl:false,dragging:false,touchZoom:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,tap:false,zoomAnimation:false,fadeAnimation:false,inertia:false});
+   LD.style.background='transparent';
+   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19}).addTo(LM);
+   map.on('move zoom moveend zoomend',syncL);
+  }
+  LD.style.display='block';LM.invalidateSize();syncL();
+ }catch(e){}
+}
+function labelsOff(){if(LD)LD.style.display='none';}
 function load(cb){
  fetch('wind_latest.json?t='+Date.now()).then(function(r){return r.json();}).then(function(j){
   D=j;D.nx=j.lons.length;D.ny=j.lats.length;D.lon0=j.lons[0];D.lat0=j.lats[0];
@@ -138,8 +154,9 @@ map.getContainer().appendChild(cv);cx=cv.getContext('2d');
 document.getElementById('wbtn').onclick=function(){
  var pan=document.getElementById('wpan'),btn=document.getElementById('wbtn');
  if(!on){on=true;pan.style.display='block';btn.style.background='rgba(30,110,200,.95)';
+  labelsOn();
   if(D)start();else load(start);
- }else{on=false;pan.style.display='none';btn.style.background='rgba(15,30,50,.88)';hide();}
+ }else{on=false;pan.style.display='none';btn.style.background='rgba(15,30,50,.88)';hide();labelsOff();}
 };
 document.getElementById('wprev').onclick=function(){if(!D)return;T=Math.max(0,T-1);lab();field();drawOverlay();};
 document.getElementById('wnext').onclick=function(){if(!D)return;T=Math.min(D.times.length-1,T+1);lab();field();drawOverlay();};
