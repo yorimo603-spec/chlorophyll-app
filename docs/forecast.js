@@ -10,6 +10,7 @@
   var CELL = 10;        // حجم خلية شبكة السرعات (بكسل)
   var TL = 60;          // طول سجل الأثر (إطارات)
   var STRIDE = 3;       // كل كم إطار نضع رأس خط في الأثر
+  var DASH = 7;         // طول شرطة الموج (بكسل) ثابت مهما كانت سرعة الرسم
   var OV_ALPHA = 235;   // قوة تلوين الخلفية (0 = بدون، 255 = كامل)
   var ALPHAS = [0.95, 0.65, 0.38, 0.16];
   var LINE_RGB = '255,255,235';
@@ -490,11 +491,10 @@
       if (c < 2) continue;
       var m = c, rem = this.max[i] - this.age[i];
       if (rem < m) m = Math.floor(rem);
-      if (isWav && m > 26) m = 26;   // أمواج: شرطات قصيرة
       if (m < 2) continue;
       var base = i * TL, hd = this.hd[i];
       var ax = this.tx[base + hd], ay = this.ty[base + hd];
-      var b = 0, seg = 0;
+      var b = 0, seg = 0, acc = 0;
       while (b < m - 1) {
         var nb = b + STRIDE;
         if (nb > m - 1) nb = m - 1;
@@ -504,6 +504,12 @@
         if (bk > 3) bk = 3;
         paths[bk].moveTo(ax, ay);
         paths[bk].lineTo(bx, by);
+        if (isWav) {
+          // أمواج: شرطة قصيرة بطول ثابت بالبكسل
+          var ddx = bx - ax, ddy = by - ay;
+          acc += Math.sqrt(ddx * ddx + ddy * ddy);
+          if (acc >= DASH) break;
+        }
         ax = bx;
         ay = by;
         b = nb;
@@ -653,7 +659,7 @@
     if (st.f > nF) st.f = 0;
 
     var curFlow = cur ? new Flow(map, 'cur', cur, curOff, CUR_PAL, 260, 1.2, 452) : null;
-    var wavFlow = wav ? new Flow(map, 'wav', wav, wavOff, WAV_PAL, 380, 2.4, 452) : null;
+    var wavFlow = wav ? new Flow(map, 'wav', wav, wavOff, WAV_PAL, 480, 2.0, 452) : null;
 
     ui.slider.max = nF;
     ui.slider.value = st.f;
