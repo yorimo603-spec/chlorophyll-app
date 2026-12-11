@@ -62,6 +62,13 @@ function tempOn(){return !!(window.TEMP&&TEMP.isOn());}
 function chlOn(){return !!(window.chlLayer&&map.hasLayer(chlLayer));}
 function windOn(){var p=document.getElementById('wpan');return !!(p&&p.style.display==='block');}
 function click(id){var b=document.getElementById(id);if(b&&!b.disabled){b.click();}}
+function offOthers(keep){
+if(keep!=='chl'&&chlOn())map.removeLayer(chlLayer);
+if(keep!=='temp'&&tempOn())TEMP.off();
+if(keep!=='cur'&&isOn('fbCur'))click('fbCur');
+if(keep!=='wav'&&isOn('fbWav'))click('fbWav');
+if(keep!=='wind'&&windOn()){var wb=document.getElementById('wbtn');if(wb)wb.click();}
+}
 function sync(){
 mc.className=isOn('fbCur')?'on':'';
 mw.className=isOn('fbWav')?'on':'';
@@ -71,25 +78,30 @@ md.className=windOn()?'on':'';
 document.getElementById('legend').style.display=chlOn()?'block':'none';
 document.getElementById('info').style.display=chlOn()?'block':'none';
 }
-mc.onclick=function(){if(tempOn())TEMP.off();click('fbCur');setTimeout(sync,60);};
-mw.onclick=function(){if(tempOn())TEMP.off();click('fbWav');setTimeout(sync,60);};
+mh.onclick=function(){
+if(!window.chlLayer)return;
+if(chlOn()){map.removeLayer(chlLayer);}
+else{offOthers('chl');chlLayer.addTo(map);}
+sync();
+};
+mc.onclick=function(){
+if(isOn('fbCur')){click('fbCur');}
+else{offOthers('cur');click('fbCur');}
+setTimeout(sync,60);
+};
+mw.onclick=function(){
+if(isOn('fbWav')){click('fbWav');}
+else{offOthers('wav');click('fbWav');}
+setTimeout(sync,60);
+};
 mt.onclick=function(){
 if(!window.TEMP){alert('ملف temp.js غير موجود');return;}
-if(!tempOn()){
-if(isOn('fbCur'))click('fbCur');
-if(isOn('fbWav'))click('fbWav');
-if(chlOn())map.removeLayer(chlLayer);
-}
+if(!tempOn())offOthers('temp');
 TEMP.toggle();
 setTimeout(sync,60);
 };
-mh.onclick=function(){
-if(!window.chlLayer)return;
-if(tempOn())TEMP.off();
-if(chlOn()){map.removeLayer(chlLayer);}else{chlLayer.addTo(map);}
-sync();
-};
 md.onclick=function(){
+if(!windOn())offOthers('wind');
 var b=document.getElementById('wbtn');
 if(b)b.click();
 setTimeout(sync,60);
