@@ -1,11 +1,13 @@
 (function(){
-var CELL=8,KM=1.852,OA=240,KS=0.045,D=null,T=0,on=false,cv,cx,ov,ox,raf=null,W=0,H=0,fw=0,fh=0,fu,fv,fm,P=[],tmr=null,last=0,LM=null,LD=null;
+var CELL=8,KM=1.852,OA=240,KS=0.045,D=null,T=0,on=false,cv,cx,ov,ox,raf=null,W=0,H=0,fw=0,fh=0,fu,fv,fm,P=[],tmr=null,last=0,LM=null,LD=null,HELD=null;
 var ST=[[0,98,110,190],[10,62,128,196],[20,56,172,170],[35,78,184,84],[45,185,200,60],[55,238,170,55],[62,238,110,50],[70,218,60,100],[85,170,60,160],[100,120,70,170]];
 var LUT=[];
 for(var i=0;i<=110;i++){var a=ST[0],b=ST[ST.length-1];
  for(var j=0;j<ST.length-1;j++){if(i>=ST[j][0]&&i<=ST[j+1][0]){a=ST[j];b=ST[j+1];break;}}
  var t=i>=b[0]?1:(i-a[0])/(b[0]-a[0]);
  LUT.push([1,2,3].map(function(q){return Math.round(a[q]+(b[q]-a[q])*t);}));}
+
+function mercY(lat){var s=Math.sin(lat*Math.PI/180);s=Math.max(-0.9999,Math.min(0.9999,s));return 0.5-Math.log((1+s)/(1-s))/(4*Math.PI);}
 
 var su=0,sv=0,se=0;
 function samp(la,lo){
@@ -81,9 +83,25 @@ function frame(t){
  raf=requestAnimationFrame(frame);
 }
 function stopAnim(){if(raf)cancelAnimationFrame(raf);raf=null;}
-function hide(){stopAnim();if(cv)cv.style.display='none';if(ov)ov.style.display='none';}
+function clearXf(){
+ if(cv){cv.style.transition='none';cv.style.transform='';}
+ if(ov){ov.style.transition='none';ov.style.transform='';}
+}
+// الصورة تتبع الخريطة أثناء التحريك والزوم دون إعادة رسم
+function track(anim,zoom,center){
+ if(!HELD||!cv||!ov)return;
+ var c=map.getContainer(),Wc=c.clientWidth,Hc=c.clientHeight;
+ var z=(zoom!==undefined)?zoom:map.getZoom(),ctr=center||map.getCenter();
+ var s2=256*Math.pow(2,z),tlx=(ctr.lng+180)/360*s2-Wc/2,tly=mercY(ctr.lat)*s2-Hc/2,sc=s2/HELD.s;
+ var tx=HELD.ox*sc-tlx,ty=HELD.oy*sc-tly;
+ var tr=anim?'transform 0.25s cubic-bezier(0,0,0.25,1)':'none';
+ var t='translate('+tx+'px,'+ty+'px) scale('+sc+')';
+ cv.style.transition=tr;ov.style.transition=tr;
+ cv.style.transform=t;ov.style.transform=t;
+}
+function hide(){stopAnim();clearXf();if(cv)cv.style.display='none';if(ov)ov.style.display='none';HELD=null;}
 function start(){
- if(!D)return;stopAnim();
+ if(!D)return;stopAnim();clearXf();
  var sz=map.getSize();W=sz.x;H=sz.y;
  var dpr=Math.min(2,window.devicePixelRatio||1);
  cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
@@ -93,6 +111,8 @@ function start(){
  var zf=Math.min(1,Math.max(0,(map.getZoom()-8)/4));
  ov.style.opacity=(1-0.72*zf).toFixed(2);
  field();drawOverlay();ov.style.display='block';
+ var tl=map.containerPointToLatLng([0,0]),s0=256*Math.pow(2,map.getZoom());
+ HELD={s:s0,ox:(tl.lng+180)/360*s0,oy:mercY(tl.lat)*s0};
  var n=Math.min(2500,Math.round(W*H/250*(1-0.6*zf)));P=[];
  for(var i=0;i<n;i++){var p={};rst(p);P.push(p);}
  last=performance.now();raf=requestAnimationFrame(frame);
@@ -149,10 +169,10 @@ b.innerHTML='<div id="wbtn" style="background:rgba(15,30,50,.88);color:#fff;padd
 document.body.appendChild(b);
 
 ov=document.createElement('canvas');
-ov.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:449;display:none';
+ov.style.cssText='position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0;z-index:449;display:none';
 map.getContainer().appendChild(ov);ox=ov.getContext('2d');
 cv=document.createElement('canvas');
-cv.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:450;display:none';
+cv.style.cssText='position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0;z-index:450;display:none';
 map.getContainer().appendChild(cv);cx=cv.getContext('2d');
 
 document.getElementById('wbtn').onclick=function(){
@@ -164,7 +184,20 @@ document.getElementById('wbtn').onclick=function(){
 };
 document.getElementById('wprev').onclick=function(){if(!D)return;T=Math.max(0,T-1);lab();field();drawOverlay();};
 document.getElementById('wnext').onclick=function(){if(!D)return;T=Math.min(D.times.length-1,T+1);lab();field();drawOverlay();};
-map.on('movestart zoomstart',function(){if(on){hide();if(LD)LD.style.visibility='hidden';}});
-map.on('moveend zoomend',function(){if(on){syncL();if(LD)LD.style.visibility='visible';}});
-map.on('moveend zoomend resize',function(){if(on)later();});
+
+// أثناء التحريك: نوقف الحركة ونُبقي الصورة ظاهرة تتبع الخريطة
+map.on('movestart zoomstart',function(){
+ if(!on)return;
+ stopAnim();
+ if(LD)LD.style.visibility='hidden';
+});
+map.on('move zoom',function(){if(on)track(false);});
+map.on('zoomanim',function(e){if(on)track(true,e.zoom,e.center);});
+// بعد التوقف: نعيد الرسم بدقة كاملة وتعود الأسماء
+map.on('moveend zoomend',function(){
+ if(!on)return;
+ try{syncL();if(LD)LD.style.visibility='visible';}catch(e){}
+ later();
+});
+map.on('resize',function(){if(on){clearXf();later();}});
 })();
