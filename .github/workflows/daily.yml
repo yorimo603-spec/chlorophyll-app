@@ -1,6 +1,6 @@
 {
 "name": "Daily update",
-"on": {"workflow_dispatch": {}, "schedule": [{"cron": "0 5,11,17 * * *"}]},
+"on": {"workflow_dispatch": {}, "schedule": [{"cron": "17 4,8,11,14,17,20 * * *"}]},
 "permissions": {"contents": "write"},
 "jobs": {"update": {"runs-on": "ubuntu-latest", "steps": [
 {"uses": "actions/checkout@v4"},
