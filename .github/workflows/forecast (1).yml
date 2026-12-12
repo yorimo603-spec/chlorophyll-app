@@ -2,7 +2,7 @@
   "name": "Forecast update",
   "on": {
     "workflow_dispatch": {},
-    "schedule": [{"cron": "30 6 * * *"}]
+    "schedule": [{"cron": "47 5,11,17,23 * * *"}]
   },
   "permissions": {"contents": "write"},
   "jobs": {
@@ -22,7 +22,7 @@
         },
         {
           "name": "Commit result",
-          "run": "git config user.name github-actions && git config user.email actions@github.com && git add docs/forecast_latest.json && (git diff --cached --quiet || git commit -m 'Update forecast') && git push"
+          "run": "git config user.name github-actions && git config user.email actions@github.com && git add docs/forecast_latest.json && (git diff --cached --quiet || git commit -m 'Update forecast') && git pull --rebase && git push"
         }
       ]
     }
