@@ -1,4 +1,5 @@
-"""Previsions 72 h (temperature, courants, vagues) pour toute la Mediterranee.
+"""Previsions 72 h (temperature, courants, vagues) pour toute la Mediterranee
++ une partie de l'Atlantique (courants et temperature).
 Ecrit le resultat dans docs/forecast_latest.json
 """
 import os
@@ -13,39 +14,52 @@ import copernicusmarine as cm
 USER = os.environ.get("COPERNICUS_USERNAME")
 PASS = os.environ.get("COPERNICUS_PASSWORD")
 
-# Zone : toute la Mediterranee
-BOX = dict(
+# Zones : la premiere qui marche est utilisee, sinon la suivante
+BOX_OLD = dict(
     minimum_longitude=-5.5,
     maximum_longitude=36.0,
     minimum_latitude=30.5,
     maximum_latitude=45.5,
 )
+BOX_WIDE = dict(          # courants + temperature : une partie de l'Atlantique
+    minimum_longitude=-12.0,
+    maximum_longitude=36.0,
+    minimum_latitude=30.5,
+    maximum_latitude=45.9,
+)
+BOX_WAV = dict(           # vagues : le modele Mediterranee commence vers -6
+    minimum_longitude=-5.5,
+    maximum_longitude=36.0,
+    minimum_latitude=30.5,
+    maximum_latitude=45.9,
+)
 
 HOURS = 72          # duree de la prevision
 TIME_STEP = 6       # une valeur toutes les 6 heures
 SPACE_STEP = 2      # moyenne par blocs de 2x2 cellules (3 = plus leger)
-FILL_COAST = 3    # remplit 1 cellule fine vide pres de la cote (0 = rien)
-SEA_FRACTION = 0  # un bloc n'est colore que si au moins 50 % est de la mer
-                    # (0.75 = moins de debordement sur la terre,
-                    #  0.25 = moins de vide pres de la cote)
+FILL_COAST = 3      # remplit 1 cellule fine vide pres de la cote (0 = rien)
+SEA_FRACTION = 0    # un bloc n'est colore que si au moins cette part est de la mer
 
 now = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
 START = now.strftime("%Y-%m-%dT%H:%M:%S")
 END = (now + dt.timedelta(hours=HOURS)).strftime("%Y-%m-%dT%H:%M:%S")
 
-# nom de la couche -> (dataset, {nom dans le fichier JSON: variable Copernicus})
+# nom de la couche -> (dataset, {nom dans le JSON: variable Copernicus}, zones)
 LAYERS = {
     "cur": (
         "cmems_mod_med_phy-cur_anfc_4.2km-2D_PT1H-m",
         {"u": "uo", "v": "vo"},
+        [BOX_WIDE, BOX_OLD],
     ),
     "tem": (
         "cmems_mod_med_phy-tem_anfc_4.2km-2D_PT1H-m",
         {"sst": "thetao"},
+        [BOX_WIDE, BOX_OLD],
     ),
     "wav": (
         "cmems_mod_med_wav_anfc_4.2km_PT1H-i",
         {"hs": "VHM0", "dir": "VMDR"},
+        [BOX_WAV, BOX_OLD],
     ),
 }
 
@@ -79,7 +93,7 @@ def clean(a):
     return out.tolist()
 
 
-def fetch_layer(dataset_id, variables):
+def fetch_one(dataset_id, variables, box):
     ds = cm.open_dataset(
         dataset_id=dataset_id,
         variables=list(variables.values()),
@@ -87,7 +101,7 @@ def fetch_layer(dataset_id, variables):
         end_datetime=END,
         username=USER,
         password=PASS,
-        **BOX,
+        **box,
     )
     # s'il y a une dimension de profondeur, garder la surface
     if "depth" in ds.dims:
@@ -120,7 +134,20 @@ def fetch_layer(dataset_id, variables):
     for key, var in variables.items():
         arr = np.where(frac >= SEA_FRACTION, ds[var].values, np.nan)
         layer[key] = clean(arr)
+    print("   zone utilisee : lon %.2f -> %.2f, lat %.2f -> %.2f" % (
+        layer["lons"][0], layer["lons"][-1], layer["lats"][0], layer["lats"][-1]))
     return layer
+
+
+def fetch_layer(dataset_id, variables, boxes):
+    last = None
+    for box in boxes:
+        try:
+            return fetch_one(dataset_id, variables, box)
+        except Exception as e:
+            print("   zone refusee, essai suivant :", repr(e))
+            last = e
+    raise last
 
 
 def main():
@@ -134,10 +161,10 @@ def main():
         "layers": {},
     }
     errors = []
-    for name, (dataset_id, variables) in LAYERS.items():
+    for name, (dataset_id, variables, boxes) in LAYERS.items():
         try:
             print("Telechargement :", name, dataset_id)
-            result["layers"][name] = fetch_layer(dataset_id, variables)
+            result["layers"][name] = fetch_layer(dataset_id, variables, boxes)
             print("OK :", name)
         except Exception as e:  # on continue avec les autres couches
             print("ECHEC :", name, repr(e))
