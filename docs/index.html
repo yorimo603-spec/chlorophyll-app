@@ -23,7 +23,8 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
 #legend{top:10px;left:58px;right:auto;bottom:auto;font-size:12px}
 #info{top:90px;left:58px;right:auto;bottom:auto;font-size:11px;max-width:150px}
 #info{cursor:pointer}
-#info.min{max-height:2.7em;overflow:hidden;opacity:.9}
+#info.min{max-height:4em;overflow:hidden;opacity:.9}
+#info.min[data-d]::before{content:attr(data-d);display:block;direction:ltr;text-align:right;font-weight:600;color:#8ff3e4;margin-bottom:2px}
 #bar{height:12px;width:140px;margin:4px 0 2px;border-radius:4px}
 #nums{display:flex;justify-content:space-between;direction:ltr;font-size:11px}
 
@@ -45,8 +46,8 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
 .leaflet-bar a.leaflet-disabled{opacity:.6;background-color:rgba(11,24,41,.90)!important}
 .leaflet-control-layers{display:none!important}
 
-/* ===== حقوق الخريطة: فوق الشريط السفلي ===== */
-.leaflet-bottom{bottom:calc(66px + env(safe-area-inset-bottom,0px))}
+/* ===== حقوق الخريطة (Esri): فوق اللوحات والشريط السفلي ===== */
+.leaflet-bottom{bottom:calc(150px + env(safe-area-inset-bottom,0px))}
 .leaflet-control-attribution{background:rgba(11,24,41,.65)!important;color:var(--mut)!important;font-size:10px!important;border-radius:8px;padding:1px 6px!important}
 .leaflet-control-attribution a{color:#7fc8ff!important}
 
@@ -114,7 +115,10 @@ mark(mt,tempOn());
 mark(mh,chlOn());
 mark(md,windOn());
 document.getElementById('legend').style.display=chlOn()?'block':'none';
-document.getElementById('info').style.display=chlOn()?'block':'none';
+var inf=document.getElementById('info');
+inf.style.display=chlOn()?'block':'none';
+var m=(inf.textContent||'').match(/\d{4}-\d{2}-\d{2}|\d{2}-\d{2}-\d{4}/);
+if(m&&inf.getAttribute('data-d')!==m[0])inf.setAttribute('data-d',m[0]);
 }
 mh.onclick=function(){
 if(!window.chlLayer)return;
