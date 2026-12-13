@@ -1,5 +1,6 @@
 /* temp.js - حرارة سطح البحر: ألوان بارزة + خطوط حرارة رفيعة + فواصل حرارية
-   يقرأ طبقة tem من forecast_latest.json ويستعمل دوال forecast.js (FC) */
+   يقرأ طبقة tem من forecast_latest.json ويستعمل دوال forecast.js (FC)
+   شريط الزمن بأسلوب Windy: زر تشغيل + أيام + مؤشر ذهبي قابل للسحب + شريط ألوان */
 (function () {
   'use strict';
   if (!(window.L && L.Map && L.Map.addInitHook)) return;
@@ -13,6 +14,8 @@
   var FRONT_W = [0.9, 1.3, 1.8];
   var FRONT_A = [0.55, 0.8, 1];
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
+  var DAYS_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  var LEG_OFF = 14; // بداية التدرج داخل شريط الألوان (%) لترك مكان للوحدة
 
   var PSTOPS = [[0, '#4c1d95'], [0.12, '#1d4ed8'], [0.25, '#0ea5e9'], [0.38, '#06d6a0'],
     [0.5, '#4ade80'], [0.62, '#facc15'], [0.75, '#f97316'], [0.88, '#ef4444'], [1, '#7f1d1d']];
@@ -27,6 +30,9 @@
   var geoDirty = true, fieldDirty = true, rangeDirty = true;
   var lo = FIX_LO, hi = FIX_HI;
   var refLL = null, refZoom = 0;
+  var playing = false, dragging = false, wasPlaying = false, dragTimer = 0, lastPlay = 0;
+  var DAY_MS = 86400000, TZ = 3600000; // توقيت الجزائر UTC+1
+  var lastLabel = '';
 
   function hex2rgb(h) {
     return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)];
@@ -47,18 +53,11 @@
   })();
 
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
-  function fmtTime(ms) {
-    try {
-      return new Date(ms).toLocaleString('ar-DZ-u-nu-latn', {
-        timeZone: 'Africa/Algiers', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false
-      });
-    } catch (e) {
-      return new Date(ms).toISOString().substr(0, 16).replace('T', ' ');
-    }
-  }
   function gradientCss() {
-    var parts = [];
-    for (var i = 0; i < PSTOPS.length; i++) parts.push(PSTOPS[i][1] + ' ' + (PSTOPS[i][0] * 100) + '%');
+    var parts = [PSTOPS[0][1] + ' 0%'];
+    for (var i = 0; i < PSTOPS.length; i++) {
+      parts.push(PSTOPS[i][1] + ' ' + (LEG_OFF + PSTOPS[i][0] * (100 - LEG_OFF)).toFixed(1) + '%');
+    }
     return 'linear-gradient(to right,' + parts.join(',') + ')';
   }
 
@@ -69,31 +68,56 @@
   var IC_AUTO = ic('<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>');
   var IC_ISO = ic('<ellipse cx="12" cy="12" rx="9" ry="6"/><ellipse cx="12" cy="12" rx="4.5" ry="2.8"/>');
   var IC_FRONT = ic('<path d="M2 8c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 4.5 2.5 6 0"/><path d="M2 16c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 4.5 2.5 6 0"/>');
+  var IC_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true" style="fill:currentColor;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round"><path d="M7 5v14l12-7z"/></svg>';
+  var IC_PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true" style="fill:currentColor;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
   var BSTYLE = 'flex:1;padding:6px 2px;font-size:12px;display:flex;align-items:center;justify-content:center;gap:5px';
 
   function buildUI() {
+    var css = document.createElement('style');
+    css.textContent =
+      '#tRead{font-size:12px;line-height:1.5;margin-bottom:2px}' +
+      '#ttl{position:relative;display:flex;direction:ltr;height:56px;margin-top:44px}' +
+      '#tpanel #tPlay{flex:0 0 56px;width:56px;height:56px;padding:0;border:0;border-radius:12px 0 0 0;background:#4d4d4d;color:#fff3e2;display:flex;align-items:center;justify-content:center}' +
+      '#tpanel #tPlay:active{background:#5d5d5d}' +
+      '#tPlay svg{width:24px!important;height:24px!important}' +
+      '#ttrack{position:relative;flex:1;min-width:0;touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}' +
+      '#ttrack::before{content:"";position:absolute;left:-6px;right:-6px;top:-46px;bottom:0}' +
+      '#tdays{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;border-radius:0 12px 0 0;background:#4a4a4a}' +
+      '.tday{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;white-space:nowrap;direction:rtl;overflow:hidden}' +
+      '.tday.alt{background:#3a3a3a}' +
+      '#thd{position:absolute;top:0;bottom:0;left:0;width:0;pointer-events:none}' +
+      '#tline{position:absolute;top:0;bottom:0;left:-1.5px;width:3px;background:rgba(214,158,10,.92)}' +
+      '#tknob{position:absolute;left:-14px;top:50%;margin-top:-14px;width:28px;height:28px;box-sizing:border-box;border-radius:50%;background:#d4980a;border:3px solid #fff3e2;box-shadow:0 2px 6px rgba(0,0,0,.45)}' +
+      '#tbub{position:absolute;bottom:100%;left:0;transform:translateX(-50%);margin-bottom:8px;background:#d4980a;color:#fff;font-size:17px;line-height:1;font-weight:500;padding:6px 14px;border-radius:10px;white-space:nowrap;direction:ltr;box-shadow:0 2px 6px rgba(0,0,0,.35)}' +
+      '#tbub::after{content:"";position:absolute;left:50%;top:100%;margin-left:-8px;border-style:solid;border-width:8px 8px 0 8px;border-color:#d4980a transparent transparent transparent}' +
+      '#tleg .tl{position:relative;height:28px;direction:ltr;border-radius:0 0 12px 12px;overflow:hidden}' +
+      '#tleg .tl span{position:absolute;top:0;line-height:28px;font-size:12.5px;font-weight:600;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.75);white-space:nowrap}' +
+      '#tleg .tl span.u{left:8px;font-size:12px;font-weight:500}' +
+      'body.tp-open .leaflet-bottom{bottom:calc(292px + env(safe-area-inset-bottom,0px))}';
+    document.head.appendChild(css);
+
     var p = document.createElement('div');
     p.id = 'tpanel';
     p.className = 'box';
     p.style.cssText = 'display:none;left:50%;transform:translateX(-50%);bottom:88px;width:min(94vw,400px);box-sizing:border-box;z-index:1001;font-size:12px;padding:6px 8px';
     p.innerHTML =
-      '<div style="text-align:center;font-size:11px">حرارة سطح البحر (°م)</div>' +
-      '<div style="height:9px;border-radius:4px;margin:3px 0 1px;background:' + gradientCss() + '"></div>' +
-      '<div id="tNums" style="display:flex;justify-content:space-between;direction:ltr;font-size:10px"></div>' +
-      '<div style="display:flex;gap:6px;align-items:center;margin:4px 0">' +
-      '<input id="tSlider" type="range" min="0" max="1" step="0.05" value="0" style="flex:1;min-width:0">' +
-      '<span id="tTime" style="min-width:74px;text-align:center;font-size:11px">...</span></div>' +
-      '<div style="display:flex;gap:4px">' +
+      '<div style="display:flex;gap:4px;margin-bottom:3px">' +
       '<button id="tAuto" class="on" style="' + BSTYLE + '">' + IC_AUTO + '<span>تباين تلقائي</span></button>' +
       '<button id="tIso" class="on" style="' + BSTYLE + '">' + IC_ISO + '<span>خطوط الحرارة</span></button>' +
       '<button id="tFront" class="on" style="' + BSTYLE + '">' + IC_FRONT + '<span>الفواصل</span></button></div>' +
-      '<div id="tRead" style="font-size:12px;line-height:1.5;margin-top:3px">جاري تحميل بيانات الحرارة...</div>';
+      '<div id="tRead">جاري تحميل بيانات الحرارة...</div>' +
+      '<div id="ttl"><button id="tPlay" aria-label="تشغيل / إيقاف">' + IC_PLAY + '</button>' +
+      '<div id="ttrack"><div id="tdays"></div><div id="thd"><div id="tbub">--:--</div><div id="tline"></div><div id="tknob"></div></div></div></div>' +
+      '<div id="tleg"></div>';
     document.body.appendChild(p);
     return {
       panel: p,
-      nums: document.getElementById('tNums'),
-      slider: document.getElementById('tSlider'),
-      time: document.getElementById('tTime'),
+      leg: document.getElementById('tleg'),
+      play: document.getElementById('tPlay'),
+      track: document.getElementById('ttrack'),
+      days: document.getElementById('tdays'),
+      hd: document.getElementById('thd'),
+      bub: document.getElementById('tbub'),
       bAuto: document.getElementById('tAuto'),
       bIso: document.getElementById('tIso'),
       bFront: document.getElementById('tFront'),
@@ -101,12 +125,94 @@
     };
   }
   function updateLegend() {
-    var html = '';
+    var h = '<div class="tl" style="background:' + gradientCss() + '"><span class="u">°C</span>';
     for (var i = 0; i < 5; i++) {
       var v = lo + (hi - lo) * i / 4;
-      html += '<span>' + (Math.round(v * 10) / 10) + '</span>';
+      var x = LEG_OFF + i / 4 * (100 - LEG_OFF);
+      var last = (i === 4);
+      h += '<span style="left:' + x.toFixed(1) + '%;transform:translateX(' + (last ? '-100%' : '-50%') + ');' + (last ? 'margin-left:-6px' : '') + '">' + (Math.round(v * 10) / 10) + '</span>';
     }
-    ui.nums.innerHTML = html;
+    ui.leg.innerHTML = h + '</div>';
+  }
+
+  // ===== شريط الزمن بأسلوب Windy =====
+  function hourLabel(ms) {
+    var h = Math.round(ms / 3600000) * 3600000;
+    var dt = new Date(h + TZ);
+    var hh = dt.getUTCHours();
+    return (hh < 10 ? '0' : '') + hh + ':00';
+  }
+  function updateTime() {
+    if (!g) return;
+    var nF = g.T - 1;
+    var fr = nF > 0 ? st.f / nF : 0;
+    fr = clamp(fr, 0, 1);
+    ui.hd.style.left = (fr * 100).toFixed(2) + '%';
+    var s = hourLabel(base + st.f * step);
+    if (s !== lastLabel) { ui.bub.textContent = s; lastLabel = s; }
+  }
+  function renderDays() {
+    if (!g) return;
+    var w = ui.track.clientWidth;
+    if (!w) return;
+    var endMs = base + (g.T - 1) * step;
+    var total = endMs - base;
+    if (!(total > 0)) return;
+    ui.days.innerHTML = '';
+    var k0 = Math.floor((base + TZ) / DAY_MS), k1 = Math.floor((endMs + TZ) / DAY_MS);
+    for (var k = k0; k <= k1; k++) {
+      var s = Math.max(k * DAY_MS - TZ, base);
+      var e = Math.min((k + 1) * DAY_MS - TZ, endMs);
+      if (e <= s) continue;
+      var el = document.createElement('div');
+      el.className = 'tday' + (((k - k0) % 2) ? ' alt' : '');
+      el.style.left = ((s - base) / total * 100).toFixed(2) + '%';
+      el.style.width = ((e - s) / total * 100).toFixed(2) + '%';
+      var px = (e - s) / total * w;
+      var dd = new Date(k * DAY_MS);
+      if (px >= 84) el.textContent = DAYS_AR[dd.getUTCDay()] + ' ' + dd.getUTCDate();
+      else if (px >= 28) el.textContent = String(dd.getUTCDate());
+      ui.days.appendChild(el);
+    }
+  }
+  function syncPlay() {
+    ui.play.innerHTML = playing ? IC_PAUSE : IC_PLAY;
+  }
+  // أثناء السحب: المؤشر فوري، وإعادة رسم الخريطة مخففة
+  function schedDrag() {
+    if (dragTimer) return;
+    dragTimer = setTimeout(function () { dragTimer = 0; sched(); }, 110);
+  }
+  function setFromX(cx) {
+    if (!g) return;
+    var r = ui.track.getBoundingClientRect();
+    if (!r.width) return;
+    var fr = clamp((cx - r.left) / r.width, 0, 1);
+    st.f = fr * (g.T - 1);
+    updateTime();
+    fieldDirty = true;
+    schedDrag();
+  }
+  function endDrag() {
+    if (!dragging) return;
+    dragging = false;
+    playing = wasPlaying;
+    syncPlay();
+    fieldDirty = true;
+    sched();
+  }
+  function playTick(now) {
+    if (on && playing && !dragging && g) {
+      if (now - lastPlay > 350) {
+        lastPlay = now;
+        st.f += 0.12;
+        if (st.f > g.T - 1) st.f = 0;
+        updateTime();
+        fieldDirty = true;
+        sched();
+      }
+    }
+    requestAnimationFrame(playTick);
   }
 
   function cubicW(t, out, o) {
@@ -424,10 +530,6 @@
     cv.style.transform = 'none';
     refLL = null;
   }
-  function updateTime() {
-    var h = Math.round((base + st.f * step) / 3600000) * 3600000;
-    ui.time.textContent = fmtTime(h);
-  }
   function load() {
     if (loading) return;
     loading = true;
@@ -450,8 +552,7 @@
         step = layer.times.length > 1 ? (Date.parse(layer.times[1]) - base) : 10800000;
         var f = (Date.now() - base) / step;
         st.f = clamp(isNaN(f) ? 0 : f, 0, g.T - 1);
-        ui.slider.max = g.T - 1;
-        ui.slider.value = st.f;
+        renderDays();
         updateTime();
         ui.read.textContent = 'اضغط على الخريطة لقراءة الحرارة.';
         loading = false;
@@ -466,12 +567,16 @@
   function turnOn() {
     on = true;
     ui.panel.style.display = 'block';
+    document.body.classList.add('tp-open');
     if (window.LAND) LAND.load(function () { if (on) sched(); });
-    if (g) { geoDirty = true; sched(); } else { load(); }
+    if (g) { renderDays(); updateTime(); geoDirty = true; sched(); } else { load(); }
   }
   function turnOff() {
     on = false;
+    playing = false;
+    syncPlay();
     ui.panel.style.display = 'none';
+    document.body.classList.remove('tp-open');
     clearCv();
   }
 
@@ -487,12 +592,29 @@
       L.DomEvent.disableClickPropagation(ui.panel);
       L.DomEvent.disableScrollPropagation(ui.panel);
     }
-    ui.slider.oninput = function () {
-      st.f = parseFloat(ui.slider.value);
-      updateTime();
-      fieldDirty = true;
-      sched();
+
+    ui.play.onclick = function () {
+      playing = !playing;
+      syncPlay();
     };
+    ui.track.addEventListener('pointerdown', function (e) {
+      if (!g) return;
+      dragging = true;
+      wasPlaying = playing;
+      playing = false;
+      syncPlay();
+      try { ui.track.setPointerCapture(e.pointerId); } catch (err) {}
+      setFromX(e.clientX);
+      e.preventDefault();
+    });
+    ui.track.addEventListener('pointermove', function (e) {
+      if (dragging) { setFromX(e.clientX); e.preventDefault(); }
+    });
+    ui.track.addEventListener('pointerup', endDrag);
+    ui.track.addEventListener('pointercancel', endDrag);
+    window.addEventListener('resize', function () { if (on) renderDays(); });
+    requestAnimationFrame(playTick);
+
     ui.bAuto.onclick = function () {
       auto = !auto;
       ui.bAuto.className = auto ? 'on' : '';
