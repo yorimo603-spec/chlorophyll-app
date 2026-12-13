@@ -590,17 +590,19 @@
       '#fpanel .frow{display:flex;gap:6px;align-items:center;margin:2px 0}' +
       '#fpanel .frow button{flex:1;padding:6px 4px;font-size:13px}' +
       '#fread{font-size:12px;line-height:1.5;margin-bottom:2px}' +
-      /* شريط الزمن */
-      '#ftl{position:relative;display:flex;direction:ltr;height:44px;margin-top:40px}' +
-      '#fpanel #fPlay{flex:0 0 44px;width:44px;height:44px;padding:0;border:0;border-radius:12px 0 0 0;background:#4d4d4d;color:#fff3e2;display:flex;align-items:center;justify-content:center}' +
+      /* شريط الزمن (أكبر لسهولة اللمس) */
+      '#ftl{position:relative;display:flex;direction:ltr;height:56px;margin-top:44px}' +
+      '#fpanel #fPlay{flex:0 0 56px;width:56px;height:56px;padding:0;border:0;border-radius:12px 0 0 0;background:#4d4d4d;color:#fff3e2;display:flex;align-items:center;justify-content:center}' +
       '#fpanel #fPlay:active{background:#5d5d5d}' +
-      '#fPlay svg{width:22px!important;height:22px!important}' +
+      '#fPlay svg{width:24px!important;height:24px!important}' +
       '#ftrack{position:relative;flex:1;min-width:0;touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}' +
+      '#ftrack::before{content:"";position:absolute;left:-6px;right:-6px;top:-46px;bottom:0}' +
       '#fdays{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;border-radius:0 12px 0 0;background:#4a4a4a}' +
       '.fday{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;white-space:nowrap;direction:rtl;overflow:hidden}' +
       '.fday.alt{background:#3a3a3a}' +
       '#fhd{position:absolute;top:0;bottom:0;left:0;width:0;pointer-events:none}' +
       '#fline{position:absolute;top:0;bottom:0;left:-1.5px;width:3px;background:rgba(214,158,10,.92)}' +
+      '#fknob{position:absolute;left:-14px;top:50%;margin-top:-14px;width:28px;height:28px;box-sizing:border-box;border-radius:50%;background:#d4980a;border:3px solid #fff3e2;box-shadow:0 2px 6px rgba(0,0,0,.45)}' +
       '#fbub{position:absolute;bottom:100%;left:0;transform:translateX(-50%);margin-bottom:8px;background:#d4980a;color:#fff;font-size:17px;line-height:1;font-weight:500;padding:6px 14px;border-radius:10px;white-space:nowrap;direction:ltr;box-shadow:0 2px 6px rgba(0,0,0,.35)}' +
       '#fbub::after{content:"";position:absolute;left:50%;top:100%;margin-left:-8px;border-style:solid;border-width:8px 8px 0 8px;border-color:#d4980a transparent transparent transparent}' +
       /* شريط الألوان */
@@ -608,7 +610,7 @@
       '#fleg .fl span{position:absolute;top:0;line-height:28px;font-size:12.5px;font-weight:600;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.75);white-space:nowrap}' +
       '#fleg .fl span.u{left:8px;font-size:12px;font-weight:500}' +
       /* رفع حقوق الخريطة فوق اللوحة */
-      'body.fp-open .leaflet-bottom{bottom:calc(262px + env(safe-area-inset-bottom,0px))}';
+      'body.fp-open .leaflet-bottom{bottom:calc(280px + env(safe-area-inset-bottom,0px))}';
     document.head.appendChild(st);
     var p = document.createElement('div');
     p.id = 'fpanel';
@@ -619,7 +621,7 @@
       '<div id="fbody" style="display:none">' +
       '<div id="fread"></div>' +
       '<div id="ftl"><button id="fPlay" aria-label="تشغيل / إيقاف">' + IC_PAUSE + '</button>' +
-      '<div id="ftrack"><div id="fdays"></div><div id="fhd"><div id="fbub">--:--</div><div id="fline"></div></div></div></div>' +
+      '<div id="ftrack"><div id="fdays"></div><div id="fhd"><div id="fbub">--:--</div><div id="fline"></div><div id="fknob"></div></div></div></div>' +
       '<div id="fleg"></div></div>';
     document.body.appendChild(p);
     return {
@@ -685,6 +687,7 @@
     // ===== شريط الزمن بأسلوب Windy =====
     var DAY_MS = 86400000, TZ = 3600000; // توقيت الجزائر UTC+1
     var lastLabel = '';
+    var dragging = false, wasPlaying = false;
     function hourLabel(ms) {
       var h = Math.round(ms / 3600000) * 3600000;
       var dt = new Date(h + TZ);
@@ -783,7 +786,6 @@
     };
 
     // سحب المؤشر على الشريط
-    var dragging = false, wasPlaying = false;
     function setFromX(cx) {
       var r = ui.track.getBoundingClientRect();
       if (!r.width) return;
@@ -946,6 +948,7 @@
     });
 
     var last = performance.now();
+    var lastHeavy = 0;
     function loop(now) {
       var k = Math.min((now - last) / 16.667, 3);
       last = now;
@@ -954,8 +957,14 @@
         if (st.f > nF) st.f = 0;
         updateTime();
       }
-      if (curFlow && curFlow.on) curFlow.frame(st.f, k);
-      if (wavFlow && wavFlow.on) wavFlow.frame(st.f, k);
+      // أثناء سحب المؤشر: المؤشر يتحرك فوراً، وإعادة رسم الخريطة تُخفَّف
+      var heavy = true;
+      if (dragging && (now - lastHeavy) < 110) heavy = false;
+      if (heavy) {
+        lastHeavy = now;
+        if (curFlow && curFlow.on) curFlow.frame(st.f, k);
+        if (wavFlow && wavFlow.on) wavFlow.frame(st.f, k);
+      }
       requestAnimationFrame(loop);
     }
     requestAnimationFrame(loop);
