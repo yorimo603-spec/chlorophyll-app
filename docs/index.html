@@ -20,6 +20,8 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
 .box button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #legend{top:10px;left:58px;right:auto;bottom:auto;font-size:12px}
 #info{top:90px;left:58px;right:auto;bottom:auto;font-size:11px;max-width:150px}
+#info{cursor:pointer}
+#info.min{max-height:2.7em;overflow:hidden;opacity:.9}
 #bar{height:12px;width:140px;margin:4px 0 2px;border-radius:4px}
 #nums{display:flex;justify-content:space-between;direction:ltr;font-size:11px}
 
@@ -38,7 +40,7 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
 .leaflet-bar a+a{border-top:1px solid rgba(255,255,255,.10)!important}
 .leaflet-bar a.leaflet-control-zoom-in{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e6f1fb' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M5 12h14M12 5v14'/%3E%3C/svg%3E")}
 .leaflet-bar a.leaflet-control-zoom-out{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e6f1fb' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E")}
-.leaflet-bar a.leaflet-disabled{opacity:.4}
+.leaflet-bar a.leaflet-disabled{opacity:.6;background-color:rgba(11,24,41,.90)!important}
 .leaflet-control-layers{display:none!important}
 
 /* ===== حقوق الخريطة: فوق الشريط السفلي ===== */
@@ -74,7 +76,7 @@ body #fbody{background:rgba(11,24,41,.92);color:var(--txt);border:1px solid var(
 <div id="bar"></div>
 <div id="nums"><span>0.05</span><span>0.25</span><span>1.2+</span></div>
 </div>
-<div id="info" class="box">جاري التحميل...</div>
+<div id="info" class="box min">جاري التحميل...</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous"></script>
 <script src="forecast.js?v=13"></script>
 <script src="land.js?v=2"></script>
@@ -84,6 +86,9 @@ body #fbody{background:rgba(11,24,41,.92);color:var(--txt);border:1px solid var(
 <script src="model.js?v=8"></script>
 <script src="days.js?v=2"></script>
 <script src="contours.js?v=4"></script>
+<script>
+document.getElementById('info').onclick=function(){this.classList.toggle('min');};
+</script>
 <script>
 (function(){
 var mh=document.getElementById('mChl'),mc=document.getElementById('mCur'),mw=document.getElementById('mWav'),mt=document.getElementById('mTemp'),md=document.getElementById('mWind');
