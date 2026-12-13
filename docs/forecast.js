@@ -17,6 +17,15 @@
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
   var COMPASS = ['شمال', 'شمال شرق', 'شرق', 'جنوب شرق', 'جنوب', 'جنوب غرب', 'غرب', 'شمال غرب'];
 
+  // أيقونات خطية (بدل الإيموجي)
+  function svgIc(inner, fill) {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" style="width:16px;height:16px;flex:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:' + (fill ? 'currentColor' : 'none') + '">' + inner + '</svg>';
+  }
+  var IC_PAUSE = svgIc('<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>', true);
+  var IC_PLAY = svgIc('<path d="M7 5v14l12-7z"/>', true);
+  var IC_DOWN = svgIc('<path d="M6 9l6 6 6-6"/>', false);
+  var IC_UP = svgIc('<path d="M6 15l6-6 6 6"/>', false);
+
   // ===== قناع البحر (يعتمد على land.js) =====
   var seaMask = null, seaArr = null, seaW = 0, seaH = 0;
   var maskOK = false, drawAnyway = false;
@@ -606,11 +615,11 @@
     p.id = 'fpanel';
     p.className = 'box';
     p.innerHTML =
-      '<div class="frow"><button id="fbCur" disabled>🌀 التيارات</button><button id="fbWav" disabled>🌊 الأمواج</button>' +
-      '<button id="fbHide" style="flex:0 0 36px;display:none">▾</button></div>' +
+      '<div class="frow"><button id="fbCur" disabled>التيارات</button><button id="fbWav" disabled>الأمواج</button>' +
+      '<button id="fbHide" style="flex:0 0 36px;display:none"></button></div>' +
       '<div id="fbody" style="display:none">' +
       '<div id="fleg"></div>' +
-      '<div class="frow"><button id="fPlay" style="flex:0 0 38px">⏸</button>' +
+      '<div class="frow"><button id="fPlay" aria-label="تشغيل / إيقاف" style="flex:0 0 38px;display:flex;align-items:center;justify-content:center;color:#8ff3e4">' + IC_PAUSE + '</button>' +
       '<input id="fSlider" type="range" min="0" max="1" step="0.01" value="0"><span id="fTime">جاري تحميل التوقعات...</span></div>' +
       '<div id="fread"></div></div>';
     document.body.appendChild(p);
@@ -708,7 +717,7 @@
     function refresh() {
       ui.body.style.display = (st.layer && !st.min) ? 'block' : 'none';
       ui.bHide.style.display = st.layer ? '' : 'none';
-      ui.bHide.textContent = st.min ? '▴' : '▾';
+      ui.bHide.innerHTML = st.min ? IC_UP : IC_DOWN;
     }
     function setLayer(w) {
       var items = [['cur', curFlow, ui.bCur], ['wav', wavFlow, ui.bWav]];
@@ -731,7 +740,7 @@
     ui.bHide.onclick = function () { st.min = !st.min; refresh(); };
     ui.play.onclick = function () {
       st.playing = !st.playing;
-      ui.play.textContent = st.playing ? '⏸' : '▶';
+      ui.play.innerHTML = st.playing ? IC_PAUSE : IC_PLAY;
     };
     ui.slider.oninput = function () {
       st.f = parseFloat(ui.slider.value);
@@ -849,7 +858,7 @@
         } else {
           var sp = Math.sqrt(u * u + v * v);
           var to = (Math.atan2(u, v) * 180 / Math.PI + 360) % 360;
-          parts.push('🌀 التيار: <b>' + (sp * 3.6).toFixed(1) + ' km/h</b> (' + (sp * KN).toFixed(2) +
+          parts.push('التيار: <b>' + (sp * 3.6).toFixed(1) + ' km/h</b> (' + (sp * KN).toFixed(2) +
             ' عقدة) نحو ' + compass(to) + ' ' + Math.round(to) + '°');
         }
       }
@@ -862,7 +871,7 @@
           parts.push('الموج: لا توجد بيانات هنا');
         } else {
           var from = (Math.atan2(wu, wv) * 180 / Math.PI + 180 + 360) % 360;
-          parts.push('🌊 الموج: <b>' + h.toFixed(1) + ' م</b> قادم من ' + compass(from) + ' ' + Math.round(from) + '°');
+          parts.push('الموج: <b>' + h.toFixed(1) + ' م</b> قادم من ' + compass(from) + ' ' + Math.round(from) + '°');
         }
       }
       ui.read.innerHTML = parts.length ? parts.join('<br>') : 'فعّل التيارات أو الأمواج ثم اضغط على الخريطة.';
