@@ -159,13 +159,19 @@ function load(cb){
  }).catch(function(){document.getElementById('wlab').textContent='تعذر التحميل';});
 }
 
+// ===== لوحة الرياح: أسفل الشاشة بنفس نمط بقية اللوحات =====
+var ARW_L='<svg viewBox="0 0 24 24" aria-hidden="true" style="width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M15 6l-6 6 6 6"/></svg>';
+var ARW_R='<svg viewBox="0 0 24 24" aria-hidden="true" style="width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M9 6l6 6-6 6"/></svg>';
 var b=document.createElement('div');
-b.style.cssText='position:fixed;right:10px;top:100px;z-index:1000;font:14px sans-serif;direction:rtl;text-align:center';
-b.innerHTML='<div id="wbtn" style="background:rgba(15,30,50,.88);color:#fff;padding:9px 13px;border-radius:12px;cursor:pointer">💨 رياح</div>'
-+'<div id="wpan" style="display:none;margin-top:6px;background:rgba(15,30,50,.88);color:#fff;padding:8px;border-radius:12px">'
-+'<div style="direction:ltr"><span id="wprev" style="cursor:pointer;padding:0 10px">◀</span><span id="wlab" style="font-size:12px">...</span><span id="wnext" style="cursor:pointer;padding:0 10px">▶</span></div>'
-+'<div style="height:8px;border-radius:4px;margin:6px 0 2px;background:linear-gradient(to right,rgb(98,110,190) 0%,rgb(62,128,196) 10%,rgb(56,172,170) 20%,rgb(78,184,84) 35%,rgb(185,200,60) 45%,rgb(238,170,55) 55%,rgb(238,110,50) 62%,rgb(218,60,100) 70%,rgb(170,60,160) 85%,rgb(120,70,170) 100%)"></div>'
-+'<div style="font-size:11px;display:flex;justify-content:space-between;direction:ltr"><span>0</span><span>20</span><span>40</span><span>60</span><span>80</span><span>100 km/h</span></div></div>';
+b.innerHTML='<div id="wbtn">رياح</div>'
++'<div id="wpan" class="box" style="display:none;position:fixed!important;left:50%!important;right:auto!important;top:auto!important;bottom:88px!important;margin:0!important;transform:translateX(-50%);width:min(94vw,400px);box-sizing:border-box;z-index:1001;padding:6px 8px;font-size:12px">'
++'<div style="text-align:center;font-size:11px">سرعة الرياح (km/h)</div>'
++'<div style="height:9px;border-radius:4px;margin:3px 0 1px;background:linear-gradient(to right,rgb(98,110,190) 0%,rgb(62,128,196) 10%,rgb(56,172,170) 20%,rgb(78,184,84) 35%,rgb(185,200,60) 45%,rgb(238,170,55) 55%,rgb(238,110,50) 62%,rgb(218,60,100) 70%,rgb(170,60,160) 85%,rgb(120,70,170) 100%)"></div>'
++'<div style="font-size:10px;display:flex;justify-content:space-between;direction:ltr"><span>0</span><span>20</span><span>40</span><span>60</span><span>80</span><span>100</span></div>'
++'<div style="display:flex;align-items:center;justify-content:space-between;direction:ltr;margin-top:4px">'
++'<button id="wprev" aria-label="السابق" style="flex:0 0 56px;padding:6px 0;display:flex;align-items:center;justify-content:center">'+ARW_L+'</button>'
++'<span id="wlab" style="font-size:12px">...</span>'
++'<button id="wnext" aria-label="التالي" style="flex:0 0 56px;padding:6px 0;display:flex;align-items:center;justify-content:center">'+ARW_R+'</button></div></div>';
 document.body.appendChild(b);
 
 ov=document.createElement('canvas');
@@ -184,6 +190,10 @@ document.getElementById('wbtn').onclick=function(){
 };
 document.getElementById('wprev').onclick=function(){if(!D)return;T=Math.max(0,T-1);lab();field();drawOverlay();};
 document.getElementById('wnext').onclick=function(){if(!D)return;T=Math.min(D.times.length-1,T+1);lab();field();drawOverlay();};
+if(window.L&&L.DomEvent){
+ L.DomEvent.disableClickPropagation(document.getElementById('wpan'));
+ L.DomEvent.disableScrollPropagation(document.getElementById('wpan'));
+}
 
 // أثناء التحريك: نوقف الحركة ونُبقي الصورة ظاهرة تتبع الخريطة
 map.on('movestart zoomstart',function(){
