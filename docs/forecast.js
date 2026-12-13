@@ -1,6 +1,7 @@
 /* forecast.js
    تيارات وأمواج متحركة بأسلوب Windy (توقعات 72 ساعة).
    التيارات والأمواج: مقياس Windy + شفافية تتبع الزوم + أسماء فوق الألوان.
+   شريط الزمن بأسلوب Windy: زر تشغيل + أيام + مؤشر ذهبي قابل للسحب + شريط ألوان.
    الصورة تبقى ظاهرة وتتبع الخريطة أثناء التقريب والتحريك. */
 (function () {
   'use strict';
@@ -16,6 +17,7 @@
   var LINE_RGB = '255,255,235';
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
   var COMPASS = ['شمال', 'شمال شرق', 'شرق', 'جنوب شرق', 'جنوب', 'جنوب غرب', 'غرب', 'شمال غرب'];
+  var DAYS_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
   // أيقونات خطية (بدل الإيموجي)
   function svgIc(inner, fill) {
@@ -559,57 +561,54 @@
   function compass(deg) {
     return COMPASS[Math.round(deg / 45) % 8];
   }
-  function fmtTime(ms) {
-    try {
-      return new Date(ms).toLocaleString('ar-DZ-u-nu-latn', {
-        timeZone: 'Africa/Algiers', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false
-      });
-    } catch (e) {
-      return new Date(ms).toISOString().substr(0, 16).replace('T', ' ');
-    }
-  }
-  function gradient(stops) {
+  // شريط ألوان بأسلوب Windy: الأرقام فوق الألوان والوحدة في أول الشريط
+  function gradient(stops, off) {
     var max = stops[stops.length - 1][0];
-    var parts = [];
-    for (var i = 0; i < stops.length; i++) parts.push(stops[i][1] + ' ' + (stops[i][0] / max * 100) + '%');
+    var parts = [stops[0][1] + ' 0%'];
+    for (var i = 0; i < stops.length; i++) {
+      parts.push(stops[i][1] + ' ' + (off + stops[i][0] / max * (100 - off)).toFixed(1) + '%');
+    }
     return 'linear-gradient(to right,' + parts.join(',') + ')';
   }
-  // شريط ألوان التيارات بمقياس Windy (تباعد متساوي بين الأرقام)
-  function legendCur() {
-    var nums = '', n = CUR_KM.length - 1;
-    for (var i = 0; i <= n; i++) {
-      var p = i / n * 100;
-      var tr = i === 0 ? '0' : (i === n ? '-100%' : '-50%');
-      nums += '<span style="position:absolute;left:' + p + '%;transform:translateX(' + tr + ')">' + CUR_KM[i] + '</span>';
+  function legendHtml(stops, vals, from, off, unit) {
+    var n = vals.length - 1;
+    var h = '<div class="fl" style="background:' + gradient(stops, off) + '"><span class="u">' + unit + '</span>';
+    for (var i = from; i <= n; i++) {
+      var x = off + i / n * (100 - off);
+      var last = (i === n);
+      h += '<span style="left:' + x.toFixed(1) + '%;transform:translateX(' + (last ? '-100%' : '-50%') + ');' + (last ? 'margin-left:-6px' : '') + '">' + vals[i] + '</span>';
     }
-    return '<div class="ft">سرعة التيار (km/h)</div>' +
-      '<div class="fbar" style="background:' + gradient(CUR_STOPS) + '"></div>' +
-      '<div class="fnums">' + nums + '</div>';
+    return h + '</div>';
   }
-  // شريط ألوان الأمواج بمقياس Windy (0.5 / 1 / 1.5 / 2 / 6 / 9 م)
-  function legendWav() {
-    var nums = '', n = WAV_M.length - 1;
-    for (var i = 1; i <= n; i++) {
-      var p = i / n * 100;
-      var tr = i === n ? '-100%' : '-50%';
-      nums += '<span style="position:absolute;left:' + p + '%;transform:translateX(' + tr + ')">' + WAV_M[i] + '</span>';
-    }
-    return '<div class="ft">ارتفاع الموج (m)</div>' +
-      '<div class="fbar" style="background:' + gradient(WAV_STOPS) + '"></div>' +
-      '<div class="fnums">' + nums + '</div>';
-  }
+  function legendCur() { return legendHtml(CUR_STOPS, CUR_KM, 0, 17, 'km/h'); }
+  function legendWav() { return legendHtml(WAV_STOPS, WAV_M, 1, 13, 'm'); }
+
   function buildUI() {
     var st = document.createElement('style');
     st.textContent =
       '#fpanel{left:50%;transform:translateX(-50%);bottom:105px;width:min(92vw,380px);box-sizing:border-box;z-index:1001;font-size:12px;padding:6px 8px}' +
       '#fpanel .frow{display:flex;gap:6px;align-items:center;margin:2px 0}' +
       '#fpanel .frow button{flex:1;padding:6px 4px;font-size:13px}' +
-      '#fpanel .ft{text-align:center;font-size:11px;margin-top:3px}' +
-      '#fpanel .fbar{height:10px;border-radius:5px;margin:2px 0 1px}' +
-      '#fpanel .fnums{position:relative;height:14px;direction:ltr;font-size:10px}' +
-      '#fSlider{flex:1;min-width:0}' +
-      '#fTime{min-width:74px;text-align:center;font-size:11px}' +
-      '#fread{font-size:12px;line-height:1.5;margin-top:2px}';
+      '#fread{font-size:12px;line-height:1.5;margin-bottom:2px}' +
+      /* شريط الزمن */
+      '#ftl{position:relative;display:flex;direction:ltr;height:44px;margin-top:40px}' +
+      '#fpanel #fPlay{flex:0 0 44px;width:44px;height:44px;padding:0;border:0;border-radius:12px 0 0 0;background:#4d4d4d;color:#fff3e2;display:flex;align-items:center;justify-content:center}' +
+      '#fpanel #fPlay:active{background:#5d5d5d}' +
+      '#fPlay svg{width:22px!important;height:22px!important}' +
+      '#ftrack{position:relative;flex:1;min-width:0;touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}' +
+      '#fdays{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;border-radius:0 12px 0 0;background:#4a4a4a}' +
+      '.fday{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;white-space:nowrap;direction:rtl;overflow:hidden}' +
+      '.fday.alt{background:#3a3a3a}' +
+      '#fhd{position:absolute;top:0;bottom:0;left:0;width:0;pointer-events:none}' +
+      '#fline{position:absolute;top:0;bottom:0;left:-1.5px;width:3px;background:rgba(214,158,10,.92)}' +
+      '#fbub{position:absolute;bottom:100%;left:0;transform:translateX(-50%);margin-bottom:8px;background:#d4980a;color:#fff;font-size:17px;line-height:1;font-weight:500;padding:6px 14px;border-radius:10px;white-space:nowrap;direction:ltr;box-shadow:0 2px 6px rgba(0,0,0,.35)}' +
+      '#fbub::after{content:"";position:absolute;left:50%;top:100%;margin-left:-8px;border-style:solid;border-width:8px 8px 0 8px;border-color:#d4980a transparent transparent transparent}' +
+      /* شريط الألوان */
+      '#fleg .fl{position:relative;height:28px;direction:ltr;border-radius:0 0 12px 12px;overflow:hidden}' +
+      '#fleg .fl span{position:absolute;top:0;line-height:28px;font-size:12.5px;font-weight:600;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.75);white-space:nowrap}' +
+      '#fleg .fl span.u{left:8px;font-size:12px;font-weight:500}' +
+      /* رفع حقوق الخريطة فوق اللوحة */
+      'body.fp-open .leaflet-bottom{bottom:calc(262px + env(safe-area-inset-bottom,0px))}';
     document.head.appendChild(st);
     var p = document.createElement('div');
     p.id = 'fpanel';
@@ -618,10 +617,10 @@
       '<div class="frow"><button id="fbCur" disabled>التيارات</button><button id="fbWav" disabled>الأمواج</button>' +
       '<button id="fbHide" style="flex:0 0 36px;display:none"></button></div>' +
       '<div id="fbody" style="display:none">' +
-      '<div id="fleg"></div>' +
-      '<div class="frow"><button id="fPlay" aria-label="تشغيل / إيقاف" style="flex:0 0 38px;display:flex;align-items:center;justify-content:center;color:#8ff3e4">' + IC_PAUSE + '</button>' +
-      '<input id="fSlider" type="range" min="0" max="1" step="0.01" value="0"><span id="fTime">جاري تحميل التوقعات...</span></div>' +
-      '<div id="fread"></div></div>';
+      '<div id="fread"></div>' +
+      '<div id="ftl"><button id="fPlay" aria-label="تشغيل / إيقاف">' + IC_PAUSE + '</button>' +
+      '<div id="ftrack"><div id="fdays"></div><div id="fhd"><div id="fbub">--:--</div><div id="fline"></div></div></div></div>' +
+      '<div id="fleg"></div></div>';
     document.body.appendChild(p);
     return {
       panel: p,
@@ -631,8 +630,10 @@
       body: document.getElementById('fbody'),
       leg: document.getElementById('fleg'),
       play: document.getElementById('fPlay'),
-      slider: document.getElementById('fSlider'),
-      time: document.getElementById('fTime'),
+      track: document.getElementById('ftrack'),
+      days: document.getElementById('fdays'),
+      hd: document.getElementById('fhd'),
+      bub: document.getElementById('fbub'),
       read: document.getElementById('fread')
     };
   }
@@ -642,7 +643,7 @@
     var cur = layers.cur ? buildCur(layers.cur) : null;
     var wav = layers.wav ? buildWav(layers.wav) : null;
     var ref = cur || wav;
-    if (!ref) { ui.time.textContent = 'لا توجد بيانات'; return; }
+    if (!ref) { ui.bub.textContent = 'لا توجد بيانات'; return; }
 
     // تنعيم الحقول لتكون الدوامات متناسقة
     if (cur) {
@@ -662,6 +663,7 @@
     function off(g) { return (Date.parse(g.times[0]) - base) / step; }
     var curOff = cur ? off(cur) : 0, wavOff = wav ? off(wav) : 0;
     var nF = ref.T - 1;
+    var endMs = base + nF * step;
 
     var st = { f: (Date.now() - base) / step, playing: true };
     if (!(st.f >= 0)) st.f = 0;
@@ -670,8 +672,6 @@
     var curFlow = cur ? new Flow(map, 'cur', cur, curOff, CUR_PAL, 260, 1.2, 452) : null;
     var wavFlow = wav ? new Flow(map, 'wav', wav, wavOff, WAV_PAL, 480, 2.0, 452) : null;
 
-    ui.slider.max = nF;
-    ui.slider.value = st.f;
     var LEG = {
       cur: legendCur(),
       wav: legendWav()
@@ -682,11 +682,47 @@
     st.layer = null;
     st.min = false;
 
+    // ===== شريط الزمن بأسلوب Windy =====
+    var DAY_MS = 86400000, TZ = 3600000; // توقيت الجزائر UTC+1
     var lastLabel = '';
+    function hourLabel(ms) {
+      var h = Math.round(ms / 3600000) * 3600000;
+      var dt = new Date(h + TZ);
+      var hh = dt.getUTCHours();
+      return (hh < 10 ? '0' : '') + hh + ':00';
+    }
     function updateTime() {
-      var h = Math.round((base + st.f * step) / 3600000) * 3600000;
-      var s = fmtTime(h);
-      if (s !== lastLabel) { ui.time.textContent = s; lastLabel = s; }
+      var fr = nF > 0 ? st.f / nF : 0;
+      if (fr < 0) fr = 0;
+      if (fr > 1) fr = 1;
+      ui.hd.style.left = (fr * 100).toFixed(2) + '%';
+      var s = hourLabel(base + st.f * step);
+      if (s !== lastLabel) { ui.bub.textContent = s; lastLabel = s; }
+    }
+    function renderDays() {
+      var w = ui.track.clientWidth;
+      if (!w) return;
+      var total = endMs - base;
+      if (!(total > 0)) return;
+      ui.days.innerHTML = '';
+      var k0 = Math.floor((base + TZ) / DAY_MS), k1 = Math.floor((endMs + TZ) / DAY_MS);
+      for (var k = k0; k <= k1; k++) {
+        var s = Math.max(k * DAY_MS - TZ, base);
+        var e = Math.min((k + 1) * DAY_MS - TZ, endMs);
+        if (e <= s) continue;
+        var el = document.createElement('div');
+        el.className = 'fday' + (((k - k0) % 2) ? ' alt' : '');
+        el.style.left = ((s - base) / total * 100).toFixed(2) + '%';
+        el.style.width = ((e - s) / total * 100).toFixed(2) + '%';
+        var px = (e - s) / total * w;
+        var dd = new Date(k * DAY_MS);
+        if (px >= 84) el.textContent = DAYS_AR[dd.getUTCDay()] + ' ' + dd.getUTCDate();
+        else if (px >= 28) el.textContent = String(dd.getUTCDate());
+        ui.days.appendChild(el);
+      }
+    }
+    function syncPlay() {
+      ui.play.innerHTML = st.playing ? IC_PAUSE : IC_PLAY;
     }
     updateTime();
 
@@ -715,9 +751,12 @@
     function labelsOff() { if (LD) LD.style.display = 'none'; }
 
     function refresh() {
-      ui.body.style.display = (st.layer && !st.min) ? 'block' : 'none';
+      var show = !!(st.layer && !st.min);
+      ui.body.style.display = show ? 'block' : 'none';
       ui.bHide.style.display = st.layer ? '' : 'none';
       ui.bHide.innerHTML = st.min ? IC_UP : IC_DOWN;
+      document.body.classList.toggle('fp-open', show);
+      if (show) { renderDays(); updateTime(); }
     }
     function setLayer(w) {
       var items = [['cur', curFlow, ui.bCur], ['wav', wavFlow, ui.bWav]];
@@ -740,12 +779,41 @@
     ui.bHide.onclick = function () { st.min = !st.min; refresh(); };
     ui.play.onclick = function () {
       st.playing = !st.playing;
-      ui.play.innerHTML = st.playing ? IC_PAUSE : IC_PLAY;
+      syncPlay();
     };
-    ui.slider.oninput = function () {
-      st.f = parseFloat(ui.slider.value);
+
+    // سحب المؤشر على الشريط
+    var dragging = false, wasPlaying = false;
+    function setFromX(cx) {
+      var r = ui.track.getBoundingClientRect();
+      if (!r.width) return;
+      var fr = (cx - r.left) / r.width;
+      if (fr < 0) fr = 0;
+      if (fr > 1) fr = 1;
+      st.f = fr * nF;
       updateTime();
-    };
+    }
+    ui.track.addEventListener('pointerdown', function (e) {
+      dragging = true;
+      wasPlaying = st.playing;
+      st.playing = false;
+      syncPlay();
+      try { ui.track.setPointerCapture(e.pointerId); } catch (err) {}
+      setFromX(e.clientX);
+      e.preventDefault();
+    });
+    ui.track.addEventListener('pointermove', function (e) {
+      if (dragging) { setFromX(e.clientX); e.preventDefault(); }
+    });
+    function endDrag() {
+      if (!dragging) return;
+      dragging = false;
+      st.playing = wasPlaying;
+      syncPlay();
+    }
+    ui.track.addEventListener('pointerup', endDrag);
+    ui.track.addEventListener('pointercancel', endDrag);
+    window.addEventListener('resize', renderDays);
     refresh();
 
     if (window.L && L.DomEvent) {
@@ -884,7 +952,6 @@
       if (st.playing) {
         st.f += 0.004 * k;
         if (st.f > nF) st.f = 0;
-        ui.slider.value = st.f;
         updateTime();
       }
       if (curFlow && curFlow.on) curFlow.frame(st.f, k);
@@ -902,7 +969,7 @@
         return r.json();
       })
       .then(function (d) { start(map, ui, d); })
-      .catch(function () { ui.time.textContent = 'تعذّر تحميل التوقعات'; });
+      .catch(function () { ui.bub.textContent = 'تعذّر تحميل التوقعات'; });
   }
 
   var started = false;
