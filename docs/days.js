@@ -9,7 +9,9 @@
 
   var st = D.createElement('style');
   st.textContent = '#cdays{display:flex;direction:rtl;gap:4px;justify-content:center;margin-top:4px}' +
-    '#cdays button{flex:1;min-width:0;margin:0!important;padding:7px 2px!important;font-size:12px!important}';
+    '#cdays button{flex:1;min-width:0;margin:0!important;padding:8px 2px!important;font-size:12px!important}' +
+    'body #mpanel button{background:rgba(255,255,255,.07)!important;color:#e6f1fb!important;border:1px solid rgba(255,255,255,.10)!important;border-radius:10px!important}' +
+    'body #mpanel button.on{background:rgba(45,212,191,.15)!important;color:#8ff3e4!important;border-color:rgba(45,212,191,.55)!important}';
   D.head.appendChild(st);
 
   function setInfo(d) {
@@ -76,6 +78,18 @@
     });
     panel.appendChild(row);
     mark();
+
+    // رفع حقوق الخريطة فوق اللوحة تلقائياً
+    function lift() {
+      var lbs = D.querySelectorAll('.leaflet-bottom');
+      var r = panel.getBoundingClientRect();
+      var visible = panel.offsetHeight > 0 && r.top > 0;
+      for (var j = 0; j < lbs.length; j++) {
+        lbs[j].style.bottom = visible ? (window.innerHeight - r.top + 6) + 'px' : '';
+      }
+    }
+    lift();
+    setInterval(lift, 800);
   }
 
   var tries = 0;
