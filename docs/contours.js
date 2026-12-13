@@ -4,8 +4,8 @@ if(typeof map==='undefined'||!D.getElementById('mpanel'))return;
 var KMIN=-26,KMAX=10;
 var MAJORK={'-20':1,'-14':1,'-6':1,'0':1,'6':1};
 var MSG='كل خط رفيع ≈ تغيّر 12٪ في الكلوروفيل — الخطوط السميكة: 0.1 / 0.2 / 0.5 / 1 / 2 ملغ/م³';
-var ICON='<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="vertical-align:-3px;margin-inline-start:4px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M2 8c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 4.5 2.5 6 0"/><path d="M2 16c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 4.5 2.5 6 0"/></svg>';
-var LBL=ICON+'كنتور';
+var ICON='<svg viewBox="0 0 24 24" aria-hidden="true" style="width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M2 8c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 4.5 2.5 6 0"/><path d="M2 16c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 4.5 2.5 6 0"/></svg>';
+var LBL=ICON+'<span>كنتور</span>';
 var on=false,layer=null,sets={med:null,dz:null},busy=false,wasMsg=false;
 
 function mx(lon){return (lon+180)/360;}
@@ -197,6 +197,7 @@ layer=new CL();
 
 var btn=D.createElement('button');
 btn.id='mCont';
+btn.style.alignItems='center';btn.style.gap='6px';
 btn.innerHTML=LBL;
 D.getElementById('mpanel').firstChild.appendChild(btn);
 
@@ -221,7 +222,7 @@ var inModel=!!(mm&&mm.className==='on');
 var show=on&&chlOn()&&!inModel&&!!sets.med;
 if(show&&!map.hasLayer(layer))layer.addTo(map);
 if(!show&&map.hasLayer(layer))map.removeLayer(layer);
-btn.style.display=inModel?'none':'inline-block';
+btn.style.display=inModel?'none':'inline-flex';
 btn.className=on?'on':'';
 var n=D.getElementById('mnote');
 if(n&&!inModel){
