@@ -4,7 +4,8 @@ if(typeof map==='undefined'||!D.getElementById('mpanel'))return;
 var KMIN=-26,KMAX=10;
 var MAJORK={'-20':1,'-14':1,'-6':1,'0':1,'6':1};
 var MSG='كل خط رفيع ≈ تغيّر 12٪ في الكلوروفيل — الخطوط السميكة: 0.1 / 0.2 / 0.5 / 1 / 2 ملغ/م³';
-var LBL='〰️ كنتور';
+var ICON='<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="vertical-align:-3px;margin-inline-start:4px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M2 8c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 4.5 2.5 6 0"/><path d="M2 16c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 4.5 2.5 6 0"/></svg>';
+var LBL=ICON+'كنتور';
 var on=false,layer=null,sets={med:null,dz:null},busy=false,wasMsg=false;
 
 function mx(lon){return (lon+180)/360;}
@@ -196,18 +197,18 @@ layer=new CL();
 
 var btn=D.createElement('button');
 btn.id='mCont';
-btn.textContent=LBL;
+btn.innerHTML=LBL;
 D.getElementById('mpanel').firstChild.appendChild(btn);
 
 function ensure(cb){
 if(busy)return;
-busy=true;btn.textContent='⏳';
+busy=true;btn.textContent='...';
 setTimeout(function(){
 try{
 if(!sets.med&&window.genP)sets.med=build(genP);
 if(!sets.dz&&window.chlDz){var pd=prep(chlDz.d,4);sets.dz={b:pd.bnd,set:build(pd)};}
 }catch(e){}
-busy=false;btn.textContent=LBL;
+busy=false;btn.innerHTML=LBL;
 if(cb)cb();
 },30);
 }
