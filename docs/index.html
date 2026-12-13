@@ -117,9 +117,12 @@ mark(md,windOn());
 document.getElementById('legend').style.display=chlOn()?'block':'none';
 var inf=document.getElementById('info');
 inf.style.display=chlOn()?'block':'none';
-var m=(inf.textContent||'').match(/\d{4}-\d{2}-\d{2}|\d{2}-\d{2}-\d{4}/);
-if(m&&inf.getAttribute('data-d')!==m[0])inf.setAttribute('data-d',m[0]);
+if(window.__ld&&inf.getAttribute('data-d')!==window.__ld)inf.setAttribute('data-d',window.__ld);
 }
+fetch('chl_latest.json').then(function(r){return r.text();}).then(function(t){
+var m=t.slice(0,3000).match(/(\d{4})-(\d{2})-(\d{2})/);
+if(m)window.__ld=m[3]+'-'+m[2]+'-'+m[1];
+}).catch(function(){});
 mh.onclick=function(){
 if(!window.chlLayer)return;
 if(chlOn()){map.removeLayer(chlLayer);}
