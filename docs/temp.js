@@ -62,6 +62,15 @@
     return 'linear-gradient(to right,' + parts.join(',') + ')';
   }
 
+  // أيقونات خطية صغيرة للأزرار (بدل الإيموجي)
+  function ic(inner) {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" style="width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round">' + inner + '</svg>';
+  }
+  var IC_AUTO = ic('<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>');
+  var IC_ISO = ic('<ellipse cx="12" cy="12" rx="9" ry="6"/><ellipse cx="12" cy="12" rx="4.5" ry="2.8"/>');
+  var IC_FRONT = ic('<path d="M2 8c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 4.5 2.5 6 0"/><path d="M2 16c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 4.5 2.5 6 0"/>');
+  var BSTYLE = 'flex:1;padding:6px 2px;font-size:12px;display:flex;align-items:center;justify-content:center;gap:5px';
+
   function buildUI() {
     var p = document.createElement('div');
     p.id = 'tpanel';
@@ -75,9 +84,9 @@
       '<input id="tSlider" type="range" min="0" max="1" step="0.05" value="0" style="flex:1;min-width:0">' +
       '<span id="tTime" style="min-width:74px;text-align:center;font-size:11px">...</span></div>' +
       '<div style="display:flex;gap:4px">' +
-      '<button id="tAuto" class="on" style="flex:1;padding:6px 2px;font-size:12px">🎨 تباين تلقائي</button>' +
-      '<button id="tIso" class="on" style="flex:1;padding:6px 2px;font-size:12px">📏 خطوط الحرارة</button>' +
-      '<button id="tFront" class="on" style="flex:1;padding:6px 2px;font-size:12px">〰️ الفواصل</button></div>' +
+      '<button id="tAuto" class="on" style="' + BSTYLE + '">' + IC_AUTO + '<span>تباين تلقائي</span></button>' +
+      '<button id="tIso" class="on" style="' + BSTYLE + '">' + IC_ISO + '<span>خطوط الحرارة</span></button>' +
+      '<button id="tFront" class="on" style="' + BSTYLE + '">' + IC_FRONT + '<span>الفواصل</span></button></div>' +
       '<div id="tRead" style="font-size:12px;line-height:1.5;margin-top:3px">جاري تحميل بيانات الحرارة...</div>';
     document.body.appendChild(p);
     return {
@@ -513,7 +522,7 @@
       var la = e.latlng.lat, lo2 = e.latlng.lng;
       var v = FC.sample(g, g.sst, st.f, la, lo2);
       if (v !== v) { ui.read.textContent = 'لا توجد بيانات هنا'; return; }
-      var html = '🌡️ حرارة سطح البحر: <b>' + v.toFixed(1) + ' °م</b>';
+      var html = 'حرارة سطح البحر: <b>' + v.toFixed(1) + ' °م</b>';
       var dl = 0.05;
       var a = FC.sample(g, g.sst, st.f, la + dl, lo2), b = FC.sample(g, g.sst, st.f, la - dl, lo2);
       var c = FC.sample(g, g.sst, st.f, la, lo2 + dl), d = FC.sample(g, g.sst, st.f, la, lo2 - dl);
@@ -521,7 +530,7 @@
         var k = Math.cos(la * Math.PI / 180);
         var gx = (c - d) / (2 * dl * k * 111), gy = (a - b) / (2 * dl * 111);
         var gm = Math.sqrt(gx * gx + gy * gy);
-        if (gm > 0.08) html += '<br>〰️ فاصل حراري: <b>' + gm.toFixed(2) + ' °م/كم</b>';
+        if (gm > 0.08) html += '<br>فاصل حراري: <b>' + gm.toFixed(2) + ' °م/كم</b>';
       }
       ui.read.innerHTML = html;
     });
