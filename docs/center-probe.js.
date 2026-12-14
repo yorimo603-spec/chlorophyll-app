@@ -1,0 +1,39 @@
+/* center-probe.js — مؤشر في وسط الخريطة يقرأ قيمة الطبقة المفعّلة (تيارات، أمواج، حرارة) */
+(function () {
+  var st = document.createElement('style');
+  st.textContent =
+    '#fpanel #fread,#tpanel #tRead{display:none!important}' +
+    '#cprobe{position:fixed;left:50%;top:50%;width:0;height:0;z-index:1002;pointer-events:none;display:none}' +
+    '#cprobe svg{position:absolute;left:-22px;top:-22px;width:44px;height:44px;filter:drop-shadow(0 0 2px rgba(0,0,0,.8))}' +
+    '#cpv{position:absolute;left:0;bottom:30px;transform:translateX(-50%);width:max-content;max-width:78vw;box-sizing:border-box;background:rgba(11,24,41,.92);color:#e6f1fb;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:6px 12px;font-size:13px;line-height:1.5;text-align:center;direction:rtl;box-shadow:0 4px 14px rgba(0,0,0,.35)}';
+  document.head.appendChild(st);
+
+  var box = document.createElement('div');
+  box.id = 'cprobe';
+  box.innerHTML =
+    '<svg viewBox="0 0 44 44" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
+    '<circle cx="22" cy="22" r="9"/><path d="M22 2v10M22 32v10M2 22h10M32 22h10"/></svg>' +
+    '<div id="cpv"></div>';
+  document.body.appendChild(box);
+  var val = box.querySelector('#cpv');
+
+  // الطبقة المفعّلة: تيارات/أمواج (forecast.js) أو حرارة (temp.js)
+  function active() {
+    var fb = document.getElementById('fbody');
+    if (fb && fb.style.display === 'block') return document.getElementById('fread');
+    if (window.TEMP && TEMP.isOn()) return document.getElementById('tRead');
+    return null;
+  }
+
+  function tick() {
+    var rd = active(), m = window.map;
+    if (!rd || !m) { box.style.display = 'none'; return; }
+    try {
+      var c = m.getCenter();
+      m.fire('click', { latlng: c, containerPoint: m.latLngToContainerPoint(c), originalEvent: {} });
+    } catch (e) {}
+    box.style.display = rd.innerHTML ? 'block' : 'none';
+    val.innerHTML = rd.innerHTML;
+  }
+  setInterval(tick, 900);
+})();
