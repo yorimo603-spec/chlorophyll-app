@@ -31,10 +31,12 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
 /* ===== الشريط القديم: مخفي (أزراره تعمل في الخلفية وتشغّلها قائمة الطبقات) ===== */
 #modes{display:none!important}
 
-/* ===== زر الطبقات الرئيسي (أسلوب Windy) ===== */
-#lbtn{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:10px;z-index:1000;width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:14px;background:rgba(11,24,41,.90);color:var(--txt);box-shadow:0 4px 14px rgba(0,0,0,.28);cursor:pointer;-webkit-tap-highlight-color:transparent}
-#lbtn:active{background:rgba(40,60,90,.95)}
-#lbtn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* ===== زر الطبقات الرئيسي: دائرة في الأسفل (أسلوب Windy) ===== */
+#lbtn{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:1000;width:56px;height:56px;padding:0;display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:#14a89a;color:#fff;box-shadow:0 3px 10px rgba(0,0,0,.45);cursor:pointer;-webkit-tap-highlight-color:transparent}
+#lbtn:active{background:#0f8f83}
+#lbtn svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+/* عند ظهور شريط الزمن يرتفع الزر فوقه */
+body.fp-open #lbtn{bottom:calc(92px + env(safe-area-inset-bottom,0px))}
 
 /* ===== قائمة الطبقات ===== */
 #lback{position:fixed;left:0;top:0;right:0;bottom:0;z-index:1199;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .25s}
@@ -67,20 +69,18 @@ body.lp-open #lback{opacity:1;pointer-events:auto}
 .leaflet-bar a.leaflet-disabled{opacity:.6;background-color:rgba(11,24,41,.90)!important}
 .leaflet-control-layers{display:none!important}
 
-/* ===== حقوق الخريطة (Esri): فوق اللوحات ===== */
-.leaflet-bottom{bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+/* ===== حقوق الخريطة (Esri): في الأسفل جهة اليسار حتى لا تغطي الزر ===== */
+.leaflet-bottom{bottom:calc(4px + env(safe-area-inset-bottom,0px))}
+.leaflet-bottom.leaflet-right{right:auto;left:0}
+.leaflet-bottom.leaflet-right .leaflet-control{float:left;margin-left:6px;margin-right:0}
 .leaflet-control-attribution{background:rgba(11,24,41,.65)!important;color:var(--mut)!important;font-size:10px!important;border-radius:8px;padding:1px 6px!important}
 .leaflet-control-attribution a{color:#7fc8ff!important}
 
-/* ===== لوحة التيارات والأمواج (مؤقتاً بنفس النمط) ===== */
-body #fpanel.box{bottom:calc(12px + env(safe-area-inset-bottom,0px));background:none;border:0;box-shadow:none;padding:0;width:min(94vw,400px);color:var(--txt)}
-body #fpanel .frow:first-child{display:none}
-body #fbody{background:rgba(11,24,41,.92);color:var(--txt);border:1px solid var(--line);padding:8px 10px;border-radius:14px;box-shadow:0 4px 14px rgba(0,0,0,.28)}
 #fSlider{accent-color:#2dd4bf}
 
 /* ===== لوحة الرياح ===== */
 #wbtn{display:none!important}
-#wpan{position:fixed!important;top:64px;right:10px;margin:0!important}
+#wpan{position:fixed!important;top:calc(10px + env(safe-area-inset-top,0px));right:10px;margin:0!important}
 </style>
 </head>
 <body>
@@ -119,7 +119,7 @@ body #fbody{background:rgba(11,24,41,.92);color:var(--txt);border:1px solid var(
 </div>
 <div id="info" class="box min">جاري التحميل...</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous"></script>
-<script src="forecast.js?v=21"></script>
+<script src="forecast.js?v=22"></script>
 <script src="land.js?v=2"></script>
 <script src="temp.js?v=8"></script>
 <script src="app.js?v=22"></script>
