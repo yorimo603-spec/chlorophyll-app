@@ -1,7 +1,7 @@
 /* forecast.js
    تيارات وأمواج متحركة بأسلوب Windy (توقعات 72 ساعة).
    التيارات والأمواج: مقياس Windy + شفافية تتبع الزوم + أسماء فوق الألوان.
-   شريط الزمن بأسلوب Windy: زر تشغيل + أيام + مؤشر ذهبي قابل للسحب + شريط ألوان.
+   شريط الزمن بأسلوب Windy: زر تشغيل + أيام + خط ذهبي مع فقاعة ساعة + شريط ألوان بعرض الشاشة.
    الصورة تبقى ظاهرة وتتبع الخريطة أثناء التقريب والتحريك. */
 (function () {
   'use strict';
@@ -585,31 +585,36 @@
   function buildUI() {
     var st = document.createElement('style');
     st.textContent =
-      '#fpanel{left:50%;transform:translateX(-50%);bottom:105px;width:min(92vw,380px);box-sizing:border-box;z-index:1001;font-size:12px;padding:6px 8px}' +
-      '#fpanel .frow{display:flex;gap:6px;align-items:center;margin:2px 0}' +
-      '#fpanel .frow button{flex:1;padding:6px 4px;font-size:13px}' +
-      '#fread{font-size:12px;line-height:1.5;margin-bottom:2px}' +
-      /* شريط الزمن (أكبر لسهولة اللمس) */
-      '#ftl{position:relative;display:flex;direction:ltr;height:56px;margin-top:44px}' +
-      '#fpanel #fPlay{flex:0 0 56px;width:56px;height:56px;padding:0;border:0;border-radius:12px 0 0 0;background:#4d4d4d;color:#fff3e2;display:flex;align-items:center;justify-content:center}' +
-      '#fpanel #fPlay:active{background:#5d5d5d}' +
-      '#fPlay svg{width:24px!important;height:24px!important}' +
+      /* اللوحة بعرض الشاشة كلها في الأسفل (أسلوب Windy) */
+      'body #fpanel.box{left:0;right:0;bottom:0;transform:none;width:auto;max-width:none;margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;z-index:1001;font-size:12px;pointer-events:none}' +
+      '#fpanel .frow{display:none}' +
+      '#fbody{position:relative;background:none;border:0;padding:0;box-shadow:none}' +
+      '#fpanel #ftl,#fpanel #fleg,#fpanel #fread{pointer-events:auto}' +
+      /* بطاقة قراءة القيمة (تظهر بعد الضغط على الخريطة) */
+      '#fread{position:absolute;left:10px;bottom:100%;margin-bottom:46px;max-width:calc(100% - 96px);box-sizing:border-box;background:rgba(11,24,41,.92);color:#e6f1fb;border:1px solid rgba(255,255,255,.10);border-radius:12px;padding:6px 10px;font-size:12px;line-height:1.5;box-shadow:0 4px 14px rgba(0,0,0,.28)}' +
+      '#fread:empty{display:none}' +
+      /* شريط الزمن */
+      '#ftl{position:relative;display:flex;direction:ltr;height:46px;margin:0;box-shadow:0 -2px 8px rgba(0,0,0,.35)}' +
+      '#fpanel #fPlay{flex:0 0 56px;width:56px;height:46px;padding:0;border:0;border-radius:0;background:#4a4a4a;color:#fff3e2;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 1px 2px rgba(0,0,0,.55))}' +
+      '#fpanel #fPlay:active{background:#4a4a4a;opacity:.8}' +
+      '#fPlay svg{width:28px!important;height:28px!important}' +
       '#ftrack{position:relative;flex:1;min-width:0;touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}' +
-      '#ftrack::before{content:"";position:absolute;left:-6px;right:-6px;top:-46px;bottom:0}' +
-      '#fdays{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;border-radius:0 12px 0 0;background:#4a4a4a}' +
-      '.fday{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;white-space:nowrap;direction:rtl;overflow:hidden}' +
-      '.fday.alt{background:#3a3a3a}' +
+      '#ftrack::before{content:"";position:absolute;left:-6px;right:-6px;top:-40px;bottom:0}' +
+      '#fdays{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;background:#4a4a4a}' +
+      '.fday{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:flex-start;padding-left:8px;box-sizing:border-box;color:#fff;font-size:16px;white-space:nowrap;direction:ltr;overflow:hidden}' +
+      '.fday.alt{background:#3d3d3d}' +
+      /* المؤشر: خط ذهبي رفيع + فقاعة الساعة (بدون دائرة) */
       '#fhd{position:absolute;top:0;bottom:0;left:0;width:0;pointer-events:none}' +
-      '#fline{position:absolute;top:0;bottom:0;left:-1.5px;width:3px;background:rgba(214,158,10,.92)}' +
-      '#fknob{position:absolute;left:-14px;top:50%;margin-top:-14px;width:28px;height:28px;box-sizing:border-box;border-radius:50%;background:#d4980a;border:3px solid #fff3e2;box-shadow:0 2px 6px rgba(0,0,0,.45)}' +
-      '#fbub{position:absolute;bottom:100%;left:0;transform:translateX(-50%);margin-bottom:8px;background:#d4980a;color:#fff;font-size:17px;line-height:1;font-weight:500;padding:6px 14px;border-radius:10px;white-space:nowrap;direction:ltr;box-shadow:0 2px 6px rgba(0,0,0,.35)}' +
-      '#fbub::after{content:"";position:absolute;left:50%;top:100%;margin-left:-8px;border-style:solid;border-width:8px 8px 0 8px;border-color:#d4980a transparent transparent transparent}' +
-      /* شريط الألوان */
-      '#fleg .fl{position:relative;height:28px;direction:ltr;border-radius:0 0 12px 12px;overflow:hidden}' +
-      '#fleg .fl span{position:absolute;top:0;line-height:28px;font-size:12.5px;font-weight:600;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.75);white-space:nowrap}' +
-      '#fleg .fl span.u{left:8px;font-size:12px;font-weight:500}' +
+      '#fline{position:absolute;top:0;bottom:0;left:-1.25px;width:2.5px;background:rgba(212,152,10,.95)}' +
+      '#fknob{display:none}' +
+      '#fbub{position:absolute;bottom:100%;left:0;transform:translateX(calc(-50% + var(--sh,0px)));margin:0;box-sizing:border-box;min-width:78px;height:34px;line-height:34px;padding:0 14px;text-align:center;background:#d4980a;color:#fff;font-size:19px;font-weight:400;border-radius:18px 18px 0 0;white-space:nowrap;direction:ltr;box-shadow:none}' +
+      '#fbub::after{content:"";position:absolute;left:calc(50% - var(--sh,0px));top:100%;margin-left:-9px;border-style:solid;border-width:10px 9px 0 9px;border-color:#d4980a transparent transparent transparent}' +
+      /* شريط الألوان بعرض الشاشة */
+      '#fleg .fl{position:relative;height:calc(32px + env(safe-area-inset-bottom,0px));direction:ltr;border-radius:0;overflow:hidden}' +
+      '#fleg .fl span{position:absolute;top:0;line-height:32px;font-size:13.5px;font-weight:500;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.75);white-space:nowrap}' +
+      '#fleg .fl span.u{left:10px;font-size:13px;font-weight:400}' +
       /* رفع حقوق الخريطة فوق اللوحة */
-      'body.fp-open .leaflet-bottom{bottom:calc(280px + env(safe-area-inset-bottom,0px))}';
+      'body.fp-open .leaflet-bottom{bottom:calc(84px + env(safe-area-inset-bottom,0px))}';
     document.head.appendChild(st);
     var p = document.createElement('div');
     p.id = 'fpanel';
@@ -677,7 +682,7 @@
       cur: legendCur(),
       wav: legendWav()
     };
-    var HINT = 'اضغط على الخريطة لقراءة القيمة.';
+    var HINT = '';
     if (cur) ui.bCur.disabled = false;
     if (wav) ui.bWav.disabled = false;
     st.layer = null;
@@ -693,13 +698,26 @@
       var hh = dt.getUTCHours();
       return (hh < 10 ? '0' : '') + hh + ':00';
     }
+    // إبقاء فقاعة الساعة داخل الشاشة مع بقاء سهمها على الخط الذهبي
+    function placeBub() {
+      var r = ui.track.getBoundingClientRect();
+      if (!r.width) return;
+      var fr = nF > 0 ? st.f / nF : 0;
+      if (fr < 0) fr = 0;
+      if (fr > 1) fr = 1;
+      var sx = r.left + fr * r.width;
+      var hw = (ui.bub.offsetWidth || 80) / 2, m = 6, sh = 0;
+      if (sx - hw < m) sh = m - (sx - hw);
+      else if (sx + hw > window.innerWidth - m) sh = (window.innerWidth - m) - (sx + hw);
+      ui.bub.style.setProperty('--sh', sh.toFixed(1) + 'px');
+    }
     function updateTime() {
       var fr = nF > 0 ? st.f / nF : 0;
       if (fr < 0) fr = 0;
       if (fr > 1) fr = 1;
       ui.hd.style.left = (fr * 100).toFixed(2) + '%';
       var s = hourLabel(base + st.f * step);
-      if (s !== lastLabel) { ui.bub.textContent = s; lastLabel = s; }
+      if (s !== lastLabel) { ui.bub.textContent = s; lastLabel = s; placeBub(); }
     }
     function renderDays() {
       var w = ui.track.clientWidth;
@@ -718,8 +736,8 @@
         el.style.width = ((e - s) / total * 100).toFixed(2) + '%';
         var px = (e - s) / total * w;
         var dd = new Date(k * DAY_MS);
-        if (px >= 84) el.textContent = DAYS_AR[dd.getUTCDay()] + ' ' + dd.getUTCDate();
-        else if (px >= 28) el.textContent = String(dd.getUTCDate());
+        if (px >= 100) el.textContent = DAYS_AR[dd.getUTCDay()] + ' ' + dd.getUTCDate();
+        else if (px >= 34) el.textContent = String(dd.getUTCDate());
         ui.days.appendChild(el);
       }
     }
@@ -758,7 +776,7 @@
       ui.bHide.style.display = st.layer ? '' : 'none';
       ui.bHide.innerHTML = st.min ? IC_UP : IC_DOWN;
       document.body.classList.toggle('fp-open', show);
-      if (show) { renderDays(); updateTime(); }
+      if (show) { renderDays(); updateTime(); placeBub(); }
     }
     function setLayer(w) {
       var items = [['cur', curFlow, ui.bCur], ['wav', wavFlow, ui.bWav]];
@@ -793,6 +811,7 @@
       if (fr > 1) fr = 1;
       st.f = fr * nF;
       updateTime();
+      placeBub();
     }
     ui.track.addEventListener('pointerdown', function (e) {
       dragging = true;
@@ -814,7 +833,7 @@
     }
     ui.track.addEventListener('pointerup', endDrag);
     ui.track.addEventListener('pointercancel', endDrag);
-    window.addEventListener('resize', renderDays);
+    window.addEventListener('resize', function () { renderDays(); placeBub(); });
     refresh();
 
     if (window.L && L.DomEvent) {
@@ -943,7 +962,7 @@
           parts.push('الموج: <b>' + h.toFixed(1) + ' م</b> قادم من ' + compass(from) + ' ' + Math.round(from) + '°');
         }
       }
-      ui.read.innerHTML = parts.length ? parts.join('<br>') : 'فعّل التيارات أو الأمواج ثم اضغط على الخريطة.';
+      ui.read.innerHTML = parts.length ? parts.join('<br>') : '';
     });
 
     var last = performance.now();
