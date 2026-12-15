@@ -1,17 +1,18 @@
-/* center-probe.js (v3)
+/* center-probe.js (v4)
    مؤشر ثابت في وسط الخريطة يعرض قيمة الطبقة النشطة + عمق البحر.
-   الطبقات: التيارات (km/h + اتجاه) / الأمواج (م) / الحرارة (°C)
+   الطبقات: التيارات (km/h + اتجاه) / الأمواج (م) / الحرارة (°C) / الرياح (km/h + اتجاه)
    العمق: EMODnet ~100 م (أوروبا والمتوسط) وإن لم يتوفر فـ GEBCO 2020 ~450 م.
    كلاهما عبر خدمة Open Topo Data ويحتاج إنترنت. لو فشل الطلب يظهر سبب الخطأ. */
 (function () {
   'use strict';
 
   var DATA_URL = 'forecast_latest.json';
+  var WIND_URL = 'wind_latest.json';
   var URL_EMOD = 'https://api.opentopodata.org/v1/emod2018?locations=';
   var URL_GEBCO = 'https://api.opentopodata.org/v1/gebco2020?locations=';
-  var CUR = null, WAV = null, TEM = null;
+  var CUR = null, WAV = null, TEM = null, WND = null;
   var curOff = 0, wavOff = 0, refT = 1;
-  var ready = false, loading = false;
+  var ready = false, loading = false, wLoading = false;
 
   // ===== العمق =====
   var dcache = {};            // مفتاح الموقع -> نص العمق ('' = لا عمق)
@@ -104,6 +105,7 @@
     return !!(b && b.className === 'on');
   }
   function active() {
+    if (document.body.classList.contains('wp-open')) return 'wind';
     if (isOn('fbCur')) return 'cur';
     if (isOn('fbWav')) return 'wav';
     if (window.TEMP && TEMP.isOn && TEMP.isOn()) return 'tem';
@@ -115,6 +117,59 @@
     if (!el) return null;
     var v = parseFloat(el.style.left);
     return isNaN(v) ? null : v / 100;
+  }
+
+  // ===== الرياح =====
+  function loadWind() {
+    if (WND || wLoading) return;
+    wLoading = true;
+    fetch(WIND_URL + '?t=' + Date.now())
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (j) {
+        WND = {
+          nx: j.lons.length, ny: j.lats.length,
+          lon0: j.lons[0], lat0: j.lats[0],
+          dlon: j.lons[1] - j.lons[0], dlat: j.lats[1] - j.lats[0],
+          pts: j.points,
+          t: j.times.map(function (s) { return Date.parse(s + 'Z'); })
+        };
+        wLoading = false;
+      })
+      .catch(function () { wLoading = false; });
+  }
+  // متجه الرياح (km/h) نحو الاتجاه الذي تهبّ إليه
+  function windVec(p, i) {
+    var a = p.d[i] * Math.PI / 180, s = p.s[i] * 1.852;
+    return [-s * Math.sin(a), -s * Math.cos(a)];
+  }
+  function windAt(lat, lng, fr) {
+    var W = WND, n = W.t.length;
+    if (n < 2) return null;
+    var x = (lng - W.lon0) / W.dlon, y = (lat - W.lat0) / W.dlat;
+    if (x < 0 || y < 0 || x > W.nx - 1 || y > W.ny - 1) return null;
+    var x0 = Math.min(W.nx - 2, Math.floor(x)), y0 = Math.min(W.ny - 2, Math.floor(y));
+    var fx = x - x0, fy = y - y0;
+    var ms = W.t[0] + fr * (W.t[n - 1] - W.t[0]);
+    var i = 0;
+    while (i < n - 2 && W.t[i + 1] <= ms) i++;
+    var ft = (ms - W.t[i]) / (W.t[i + 1] - W.t[i]);
+    ft = Math.max(0, Math.min(1, ft));
+    var k = y0 * W.nx + x0;
+    var ks = [k, k + 1, k + W.nx, k + W.nx + 1];
+    var ws = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
+    var u = 0, v = 0;
+    for (var q = 0; q < 4; q++) {
+      var p = W.pts[ks[q]];
+      if (!p) return null;
+      var a = windVec(p, i), b = windVec(p, i + 1);
+      u += ws[q] * (a[0] * (1 - ft) + b[0] * ft);
+      v += ws[q] * (a[1] * (1 - ft) + b[1] * ft);
+    }
+    if (u !== u || v !== v) return null;
+    return [u, v];
   }
 
   // ===== تحميل البيانات (مرة واحدة) =====
@@ -173,6 +228,23 @@
     var m = getMap();
     var layer = active();
     if (!m || !m.getCenter || !layer) { root.style.display = 'none'; return; }
+
+    // الرياح: بيانات مستقلة وتعمل فوق اليابسة أيضاً
+    if (layer === 'wind') {
+      loadWind();
+      if (!WND) { show('...', null, ''); return; }
+      var frw = frac('whd');
+      if (frw === null) return;
+      var cw = m.getCenter();
+      var depw = depthFor(cw.lat, cw.lng);
+      var wv = windAt(cw.lat, cw.lng, frw);
+      if (!wv) { show('--', null, depw); return; }
+      var wsp = Math.sqrt(wv[0] * wv[0] + wv[1] * wv[1]);
+      var wto = (Math.atan2(wv[0], wv[1]) * 180 / Math.PI + 360) % 360;
+      show(Math.round(wsp) + ' km/h', wto, depw);
+      return;
+    }
+
     if (!ready) { load(); show('...', null, ''); return; }
 
     var sz = m.getSize();
