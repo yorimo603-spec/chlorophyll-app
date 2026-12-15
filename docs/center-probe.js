@@ -1,13 +1,14 @@
-/* center-probe.js (v2)
+/* center-probe.js (v3)
    مؤشر ثابت في وسط الخريطة يعرض قيمة الطبقة النشطة + عمق البحر.
    الطبقات: التيارات (km/h + اتجاه) / الأمواج (م) / الحرارة (°C)
-   العمق: من خدمة Open Topo Data (GEBCO 2020 ~450 م) ويحتاج إنترنت.
-   يقرأ الوقت من شريط الزمن الظاهر، ويستعمل دوال FC من forecast.js */
+   العمق: EMODnet ~100 م (أوروبا والمتوسط) وإن لم يتوفر فـ GEBCO 2020 ~450 م.
+   كلاهما عبر خدمة Open Topo Data ويحتاج إنترنت. لو فشل الطلب يظهر سبب الخطأ. */
 (function () {
   'use strict';
 
   var DATA_URL = 'forecast_latest.json';
-  var DEPTH_URL = 'https://api.opentopodata.org/v1/gebco2020?locations=';
+  var URL_EMOD = 'https://api.opentopodata.org/v1/emod2018?locations=';
+  var URL_GEBCO = 'https://api.opentopodata.org/v1/gebco2020?locations=';
   var CUR = null, WAV = null, TEM = null;
   var curOff = 0, wavOff = 0, refT = 1;
   var ready = false, loading = false;
@@ -15,40 +16,56 @@
   // ===== العمق =====
   var dcache = {};            // مفتاح الموقع -> نص العمق ('' = لا عمق)
   var wantKey = '', wantT = 0, lastCall = 0, inflight = false;
-  var fails = 0, depthOff = false;
+  var fails = 0, lastErr = '', depthOff = false;
 
+  // شبكة المفاتيح ~200 م لتناسب دقة البيانات
   function dkey(lat, lng) {
-    return (Math.round(lat * 200) / 200).toFixed(3) + ',' + (Math.round(lng * 200) / 200).toFixed(3);
+    return (Math.round(lat * 500) / 500).toFixed(3) + ',' + (Math.round(lng * 500) / 500).toFixed(3);
   }
+  // بعض الردود تحتوي NaN (غير صالح في JSON) فنستبدله بـ null
+  function getJson(url) {
+    return fetch(url)
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      })
+      .then(function (t) { return JSON.parse(t.replace(/NaN/g, 'null')); });
+  }
+  function elevOf(d) {
+    var e = (d && d.results && d.results[0]) ? d.results[0].elevation : null;
+    return (typeof e === 'number' && e === e) ? e : null;
+  }
+  function tryDs(url) { return getJson(url).then(elevOf); }
+
   function fetchDepth(k) {
     inflight = true;
     lastCall = Date.now();
-    fetch(DEPTH_URL + k)
-      .then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
+    tryDs(URL_EMOD + k)
+      .catch(function () { return null; })
+      .then(function (e) {
+        if (e !== null) return e;
+        return tryDs(URL_GEBCO + k);
       })
-      .then(function (d) {
-        var e = (d && d.results && d.results[0]) ? d.results[0].elevation : null;
-        if (typeof e !== 'number' || e !== e || e >= 0) dcache[k] = '';
-        else dcache[k] = 'العمق ' + Math.round(-e) + ' م';
+      .then(function (e) {
+        dcache[k] = (e !== null && e < 0) ? ('العمق ' + Math.round(-e) + ' م') : '';
         fails = 0;
         inflight = false;
       })
-      .catch(function () {
+      .catch(function (err) {
         fails++;
-        if (fails >= 3) depthOff = true; // لو تعذّر الاتصال 3 مرات نخفي سطر العمق
+        lastErr = String((err && err.message) || err).slice(0, 40);
+        if (fails >= 3) depthOff = true;
         inflight = false;
       });
   }
   function depthFor(lat, lng) {
-    if (depthOff) return '';
+    if (depthOff) return 'العمق: تعذّر (' + lastErr + ')';
     var k = dkey(lat, lng), now = Date.now();
     if (k !== wantKey) { wantKey = k; wantT = now; }
     var c = dcache[k];
     if (c !== undefined) return c;
-    // لا نطلب العمق إلا بعد توقف الخريطة، وبمعدل لا يتجاوز طلبًا كل 1.1 ثانية
-    if (!inflight && now - wantT >= 600 && now - lastCall >= 1100) fetchDepth(k);
+    // لا نطلب العمق إلا بعد توقف الخريطة، وبمعدل لا يتجاوز طلبًا كل 1.5 ثانية
+    if (!inflight && now - wantT >= 600 && now - lastCall >= 1500) fetchDepth(k);
     return 'العمق …';
   }
 
