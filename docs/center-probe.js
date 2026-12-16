@@ -1,73 +1,64 @@
-/* center-probe.js (v4)
+/* center-probe.js (v5)
    مؤشر ثابت في وسط الخريطة يعرض قيمة الطبقة النشطة + عمق البحر.
    الطبقات: التيارات (km/h + اتجاه) / الأمواج (م) / الحرارة (°C) / الرياح (km/h + اتجاه)
-   العمق: EMODnet ~100 م (أوروبا والمتوسط) وإن لم يتوفر فـ GEBCO 2020 ~450 م.
-   كلاهما عبر خدمة Open Topo Data ويحتاج إنترنت. لو فشل الطلب يظهر سبب الخطأ. */
+   العمق: يُقرأ من بلاطات ETOPO 2022 المحفوظة في المجلد depth (بدون إنترنت خارجي). */
 (function () {
   'use strict';
 
   var DATA_URL = 'forecast_latest.json';
   var WIND_URL = 'wind_latest.json';
-  var URL_EMOD = 'https://api.opentopodata.org/v1/emod2018?locations=';
-  var URL_GEBCO = 'https://api.opentopodata.org/v1/gebco2020?locations=';
   var CUR = null, WAV = null, TEM = null, WND = null;
   var curOff = 0, wavOff = 0, refT = 1;
   var ready = false, loading = false, wLoading = false;
 
-  // ===== العمق =====
-  var dcache = {};            // مفتاح الموقع -> نص العمق ('' = لا عمق)
-  var wantKey = '', wantT = 0, lastCall = 0, inflight = false;
-  var fails = 0, lastErr = '', depthOff = false;
+  // ===== العمق (بلاطات محلية) =====
+  var DEPTH_DIR = 'depth/';
+  var DW = -8, DE = 37, DS = 30, DN = 46, DT = 4, DEN = 240;
+  var tcache = {};            // مفتاح البلاطة -> بيانات | 'loading' | 'fail'
+  var lastErr = '';
 
-  // شبكة المفاتيح ~200 م لتناسب دقة البيانات
-  function dkey(lat, lng) {
-    return (Math.round(lat * 500) / 500).toFixed(3) + ',' + (Math.round(lng * 500) / 500).toFixed(3);
+  function gunzip(buf) {
+    var u8 = new Uint8Array(buf);
+    if (!(u8[0] === 0x1f && u8[1] === 0x8b)) return Promise.resolve(buf);
+    if (typeof DecompressionStream === 'undefined') {
+      return Promise.reject(new Error('المتصفح قديم'));
+    }
+    var stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Response(stream).arrayBuffer();
   }
-  // بعض الردود تحتوي NaN (غير صالح في JSON) فنستبدله بـ null
-  function getJson(url) {
-    return fetch(url)
+  function loadTile(key, w0, s0, wd, ht) {
+    tcache[key] = 'loading';
+    fetch(DEPTH_DIR + w0 + '_' + s0 + '.bin.gz')
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.text();
+        return r.arrayBuffer();
       })
-      .then(function (t) { return JSON.parse(t.replace(/NaN/g, 'null')); });
-  }
-  function elevOf(d) {
-    var e = (d && d.results && d.results[0]) ? d.results[0].elevation : null;
-    return (typeof e === 'number' && e === e) ? e : null;
-  }
-  function tryDs(url) { return getJson(url).then(elevOf); }
-
-  function fetchDepth(k) {
-    inflight = true;
-    lastCall = Date.now();
-    tryDs(URL_EMOD + k)
-      .catch(function () { return null; })
-      .then(function (e) {
-        if (e !== null) return e;
-        return tryDs(URL_GEBCO + k);
-      })
-      .then(function (e) {
-        dcache[k] = (e !== null && e < 0) ? ('العمق ' + Math.round(-e) + ' م') : '';
-        fails = 0;
-        inflight = false;
+      .then(gunzip)
+      .then(function (buf) {
+        var nx = Math.round(wd * DEN), ny = Math.round(ht * DEN);
+        var a = new Int16Array(buf);
+        if (a.length !== nx * ny) throw new Error('حجم البلاطة');
+        tcache[key] = { a: a, nx: nx, ny: ny, w0: w0, top: s0 + ht };
       })
       .catch(function (err) {
-        fails++;
+        tcache[key] = 'fail';
         lastErr = String((err && err.message) || err).slice(0, 40);
-        if (fails >= 3) depthOff = true;
-        inflight = false;
       });
   }
   function depthFor(lat, lng) {
-    if (depthOff) return 'العمق: تعذّر (' + lastErr + ')';
-    var k = dkey(lat, lng), now = Date.now();
-    if (k !== wantKey) { wantKey = k; wantT = now; }
-    var c = dcache[k];
-    if (c !== undefined) return c;
-    // لا نطلب العمق إلا بعد توقف الخريطة، وبمعدل لا يتجاوز طلبًا كل 1.5 ثانية
-    if (!inflight && now - wantT >= 600 && now - lastCall >= 1500) fetchDepth(k);
-    return 'العمق …';
+    if (lat < DS || lat >= DN || lng < DW || lng >= DE) return '';
+    var w0 = DW + DT * Math.floor((lng - DW) / DT);
+    var s0 = DS + DT * Math.floor((lat - DS) / DT);
+    var wd = Math.min(DT, DE - w0), ht = Math.min(DT, DN - s0);
+    var key = w0 + '_' + s0;
+    var t = tcache[key];
+    if (t === undefined) { loadTile(key, w0, s0, wd, ht); return 'العمق …'; }
+    if (t === 'loading') return 'العمق …';
+    if (t === 'fail') return 'العمق: تعذّر (' + lastErr + ')';
+    var col = Math.min(t.nx - 1, Math.max(0, Math.floor((lng - t.w0) * DEN)));
+    var row = Math.min(t.ny - 1, Math.max(0, Math.floor((t.top - lat) * DEN)));
+    var v = t.a[row * t.nx + col];
+    return v < 0 ? ('العمق ' + Math.round(-v) + ' م') : '';
   }
 
   // ===== الواجهة =====
