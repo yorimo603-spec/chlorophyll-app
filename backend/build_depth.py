@@ -1,34 +1,44 @@
-"""Construit les tuiles de profondeur EMODnet (Mediterranee).
-Sortie: docs/depth/  (tuiles 4x4 degres, int16, gzip)
-Utilise WCS 2.0.1 (le serveur n'accepte plus 1.0.0)."""
-import gzip, json, os, re, sys, time
+"""Construit les tuiles de profondeur a partir d'ETOPO 2022 (NOAA, 15 arcsec ~ 460 m).
+Sortie: docs/depth/  (tuiles 4x4 degres int16 gzip + meta.json)
+Valeurs en metres: negatif = sous la mer."""
+import gzip, json, os, sys, tempfile, time
 import numpy as np
 import requests
-from rasterio.io import MemoryFile
+import rasterio
+from rasterio.windows import Window
 
 W, E, S, N = -8, 37, 30, 46
 TILE = 4
-DEN = 240            # pixels par degre (~460 m)
+DEN = 240            # pixels par degre (15 arcsec)
 OUT = "docs/depth"
-URL = "https://ows.emodnet-bathymetry.eu/wcs"
-COV = "emodnet__mean"
+BASE = ("https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/"
+        "15s/15s_bed_elev_gtif/")
 HEAD = {"User-Agent": "Mozilla/5.0 (build-depth)"}
 
 
-def variants(w, s, e, n):
-    nx = int(round((e - w) * DEN))
-    ny = int(round((n - s) * DEN))
-    base = [
-        ("service", "WCS"), ("version", "2.0.1"),
-        ("request", "GetCoverage"), ("coverageId", COV),
-        ("format", "image/tiff"),
-        ("subset", f"Long({w},{e})"), ("subset", f"Lat({s},{n})"),
-    ]
-    return [
-        ("factor", base + [("scalefactor", "0.25")]),
-        ("size", base + [("scalesize", f"i({nx}),j({ny})")]),
-        ("native", base),
-    ]
+def src_name(top, left):
+    ns = "N" if top >= 0 else "S"
+    ew = "E" if left >= 0 else "W"
+    return f"ETOPO_2022_v1_15s_{ns}{abs(top):02d}{ew}{abs(left):03d}_bed.tif"
+
+
+def download(url, path):
+    for attempt in range(4):
+        try:
+            with requests.get(url, headers=HEAD, stream=True, timeout=120) as r:
+                if r.status_code != 200:
+                    raise ValueError("HTTP %s" % r.status_code)
+                size = 0
+                with open(path, "wb") as f:
+                    for chunk in r.iter_content(1 << 20):
+                        f.write(chunk)
+                        size += len(chunk)
+            print("  telecharge %.0f Mo" % (size / 1e6), flush=True)
+            return True
+        except Exception as ex:
+            print("  nouvel essai", attempt + 1, ex, flush=True)
+            time.sleep(10 * (attempt + 1))
+    return False
 
 
 def to_grid(a, ny, nx):
@@ -41,82 +51,77 @@ def to_grid(a, ny, nx):
     return a[ri][:, ci]
 
 
-def try_get(name, params, ny, nx):
-    try:
-        r = requests.get(URL, params=params, headers=HEAD, timeout=300)
-    except Exception as ex:
-        print("  [" + name + "] erreur reseau:", ex, flush=True)
-        return None
-    ok = r.status_code == 200 and r.content[:4] in (b"II*\x00", b"MM\x00*")
-    if not ok:
-        txt = r.content[:3000].decode("utf-8", "replace")
-        msgs = re.findall(r"<ows:ExceptionText>(.*?)</ows:ExceptionText>", txt, re.S)
-        print("  [" + name + "] refuse: HTTP", r.status_code, flush=True)
-        print("  MESSAGE:", " | ".join(m.strip() for m in msgs) or txt[:500],
-              flush=True)
-        return None
-    try:
-        with MemoryFile(r.content) as mf:
-            with mf.open() as ds:
-                a = ds.read(1).astype("float32")
-                nd = ds.nodata
-        if nd is not None and nd == nd:
-            a[a == nd] = 0
-        print("  [" + name + "] recu", a.shape, flush=True)
-        return to_grid(a, ny, nx)
-    except Exception as ex:
-        print("  [" + name + "] TIFF illisible:", ex, flush=True)
-        return None
-
-
-def fetch(w, s, e, n):
-    nx = int(round((e - w) * DEN))
-    ny = int(round((n - s) * DEN))
-    for rnd in range(2):
-        for name, params in variants(w, s, e, n):
-            a = try_get(name, params, ny, nx)
-            if a is not None:
-                return a
-        time.sleep(5 * (rnd + 1))
-    return None
-
-
 def main():
+    if os.path.exists(os.path.join(OUT, "meta.json")):
+        print("deja construit, rien a faire")
+        return
     os.makedirs(OUT, exist_ok=True)
-    failed = 0
+    H = (N - S) * DEN
+    WD = (E - W) * DEN
+    mosaic = np.zeros((H, WD), dtype="<i2")
+
+    tops = [t for t in range(90, -91, -15) if t - 15 < N and t > S]
+    lefts = [l for l in range(-180, 180, 15) if l + 15 > W and l < E]
+
+    for top in tops:
+        for left in lefts:
+            name = src_name(top, left)
+            print("source", name, flush=True)
+            path = os.path.join(tempfile.gettempdir(), name)
+            if not download(BASE + name, path):
+                print("echec du telechargement de", name, flush=True)
+                sys.exit(1)
+
+            lonmin, lonmax = max(left, W), min(left + 15, E)
+            latmin, latmax = max(top - 15, S), min(top, N)
+            nx = int(round((lonmax - lonmin) * DEN))
+            ny = int(round((latmax - latmin) * DEN))
+
+            with rasterio.open(path) as ds:
+                b = ds.bounds
+                rx, ry = ds.transform.a, -ds.transform.e
+                col0 = max(0, int(round((lonmin - b.left) / rx)))
+                row0 = max(0, int(round((b.top - latmax) / ry)))
+                ncols = min(int(round((lonmax - lonmin) / rx)), ds.width - col0)
+                nrows = min(int(round((latmax - latmin) / ry)), ds.height - row0)
+                a = ds.read(1, window=Window(col0, row0, ncols, nrows))
+                print("  taille source", ds.width, ds.height,
+                      "fenetre", a.shape, flush=True)
+            os.remove(path)
+
+            a = to_grid(a.astype("float32"), ny, nx)
+            a = np.clip(np.round(np.nan_to_num(a, nan=0.0)), -32768, 32767)
+            r0 = int(round((N - latmax) * DEN))
+            c0 = int(round((lonmin - W) * DEN))
+            mosaic[r0:r0 + ny, c0:c0 + nx] = a.astype("<i2")
+
+    print("profondeur min/max (m):", int(mosaic.min()), int(mosaic.max()),
+          flush=True)
+
+    count = 0
     w = W
     while w < E:
         e = min(w + TILE, E)
         s = S
         while s < N:
             n = min(s + TILE, N)
-            name = f"{w}_{s}.bin.gz"
-            path = os.path.join(OUT, name)
-            if os.path.exists(path):
-                print("deja fait", name, flush=True)
-            else:
-                print("telechargement", name, flush=True)
-                a = fetch(w, s, e, n)
-                if a is None:
-                    failed += 1
-                    if failed >= 2:
-                        print("trop d'echecs, arret", flush=True)
-                        sys.exit(1)
-                else:
-                    a = np.nan_to_num(a, nan=0.0)
-                    a = np.clip(np.round(a), -32768, 32767)
-                    a = a.astype("<i2")
-                    with gzip.open(path, "wb", compresslevel=9) as f:
-                        f.write(a.tobytes())
+            r0 = int(round((N - n) * DEN))
+            r1 = int(round((N - s) * DEN))
+            c0 = int(round((w - W) * DEN))
+            c1 = int(round((e - W) * DEN))
+            a = np.ascontiguousarray(mosaic[r0:r1, c0:c1])
+            with gzip.open(os.path.join(OUT, f"{w}_{s}.bin.gz"), "wb",
+                           compresslevel=9) as f:
+                f.write(a.tobytes())
+            count += 1
             s = n
         w = e
 
-    meta = {"W": W, "E": E, "S": S, "N": N, "tile": TILE, "den": DEN}
+    meta = {"W": W, "E": E, "S": S, "N": N, "tile": TILE, "den": DEN,
+            "source": "ETOPO 2022 (NOAA)"}
     with open(os.path.join(OUT, "meta.json"), "w") as f:
         json.dump(meta, f)
-    print("termine, echecs:", failed)
-    if failed:
-        sys.exit(1)
+    print("termine,", count, "tuiles ecrites")
 
 
 main()
