@@ -10,26 +10,34 @@ TILE = 4
 DEN = 240            # pixels par degre (~460 m)
 OUT = "docs/depth"
 URL = "https://ows.emodnet-bathymetry.eu/wcs"
+RES = 1.0 / DEN
 
 
 def fetch(w, s, e, n):
     nx = int(round((e - w) * DEN))
     ny = int(round((n - s) * DEN))
     params = {
-        "service": "WCS", "version": "1.0.0",
-        "request": "GetCoverage", "coverage": "emodnet:mean",
-        "crs": "EPSG:4326", "bbox": f"{w},{s},{e},{n}",
-        "width": nx, "height": ny, "format": "image/tiff",
+        "service": "wcs", "version": "1.0.0",
+        "request": "getcoverage", "coverage": "emodnet:mean",
+        "crs": "EPSG:4326", "BBOX": f"{w},{s},{e},{n}",
+        "format": "image/tiff", "interpolation": "nearest",
+        "resx": RES, "resy": RES,
     }
+    headers = {"User-Agent": "Mozilla/5.0 (build-depth)"}
     for attempt in range(4):
         try:
-            r = requests.get(URL, params=params, timeout=180)
-            r.raise_for_status()
+            r = requests.get(URL, params=params, headers=headers, timeout=180)
+            head = r.content[:4]
+            if r.status_code != 200 or head not in (b"II*\x00", b"MM\x00*"):
+                print("  reponse inattendue: HTTP", r.status_code,
+                      r.headers.get("Content-Type"), flush=True)
+                print("  debut:", r.content[:300], flush=True)
+                raise ValueError("pas un TIFF")
             with MemoryFile(r.content) as mf:
                 with mf.open() as ds:
                     a = ds.read(1)
             if a.shape != (ny, nx):
-                raise ValueError(f"taille inattendue {a.shape}")
+                print("  taille recue", a.shape, "attendue", (ny, nx), flush=True)
             return a
         except Exception as ex:
             print("  nouvel essai", attempt + 1, ex, flush=True)
@@ -55,6 +63,9 @@ def main():
                 a = fetch(w, s, e, n)
                 if a is None:
                     failed += 1
+                    if failed >= 3:
+                        print("trop d'echecs, arret", flush=True)
+                        sys.exit(1)
                 else:
                     a = np.nan_to_num(a, nan=0.0)
                     a = np.clip(np.round(a), -32768, 32767)
