@@ -24,14 +24,16 @@ def fetch(w, s, e, n):
         "resx": RES, "resy": RES,
     }
     headers = {"User-Agent": "Mozilla/5.0 (build-depth)"}
-    for attempt in range(4):
+    for attempt in range(2):
         try:
             r = requests.get(URL, params=params, headers=headers, timeout=180)
             head = r.content[:4]
             if r.status_code != 200 or head not in (b"II*\x00", b"MM\x00*"):
                 print("  reponse inattendue: HTTP", r.status_code,
                       r.headers.get("Content-Type"), flush=True)
-                print("  debut:", r.content[:300], flush=True)
+                print("  URL:", r.url, flush=True)
+                print("  MESSAGE:", r.content[:1500].decode("utf-8", "replace"),
+                      flush=True)
                 raise ValueError("pas un TIFF")
             with MemoryFile(r.content) as mf:
                 with mf.open() as ds:
@@ -63,7 +65,7 @@ def main():
                 a = fetch(w, s, e, n)
                 if a is None:
                     failed += 1
-                    if failed >= 3:
+                    if failed >= 2:
                         print("trop d'echecs, arret", flush=True)
                         sys.exit(1)
                 else:
