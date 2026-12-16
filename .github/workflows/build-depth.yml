@@ -22,13 +22,17 @@ jobs:
 
       - name: Build depth tiles
         run: python backend/build_depth.py
-        continue-on-error: true
 
       - name: Save tiles
+        if: always()
         run: |
-          git config user.name "github-actions"
-          git config user.email "actions@github.com"
-          git add docs/depth
-          git diff --cached --quiet || git commit -m "Update depth tiles"
-          git pull --rebase
-          git push
+          if [ -d docs/depth ]; then
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add docs/depth
+            git diff --cached --quiet || git commit -m "Update depth tiles"
+            git pull --rebase
+            git push
+          else
+            echo "docs/depth not found, nothing to save"
+          fi
