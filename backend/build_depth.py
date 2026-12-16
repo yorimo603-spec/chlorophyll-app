@@ -1,5 +1,6 @@
 """Construit les tuiles de profondeur EMODnet (Mediterranee).
-Sortie: docs/depth/  (tuiles 4x4 degres, int16, gzip)"""
+Sortie: docs/depth/  (tuiles 4x4 degres, int16, gzip)
+Utilise WCS 2.0.1 (le serveur n'accepte plus 1.0.0)."""
 import gzip, json, os, re, sys, time
 import numpy as np
 import requests
@@ -10,27 +11,39 @@ TILE = 4
 DEN = 240            # pixels par degre (~460 m)
 OUT = "docs/depth"
 URL = "https://ows.emodnet-bathymetry.eu/wcs"
-RES = 1.0 / DEN
+COV = "emodnet__mean"
 HEAD = {"User-Agent": "Mozilla/5.0 (build-depth)"}
 
 
 def variants(w, s, e, n):
     nx = int(round((e - w) * DEN))
     ny = int(round((n - s) * DEN))
-    base = {
-        "service": "WCS", "version": "1.0.0",
-        "request": "GetCoverage", "coverage": "emodnet:mean",
-        "crs": "EPSG:4326", "BBOX": f"{w},{s},{e},{n}",
-        "format": "image/tiff", "interpolation": "nearest",
-    }
-    a = dict(base, resx=RES, resy=RES)
-    b = dict(base, width=nx, height=ny)
-    return [("resx", a), ("width", b)]
+    base = [
+        ("service", "WCS"), ("version", "2.0.1"),
+        ("request", "GetCoverage"), ("coverageId", COV),
+        ("format", "image/tiff"),
+        ("subset", f"Long({w},{e})"), ("subset", f"Lat({s},{n})"),
+    ]
+    return [
+        ("factor", base + [("scalefactor", "0.25")]),
+        ("size", base + [("scalesize", f"i({nx}),j({ny})")]),
+        ("native", base),
+    ]
 
 
-def try_get(name, params):
+def to_grid(a, ny, nx):
+    if a.shape == (ny, nx):
+        return a
+    ri = np.minimum(((np.arange(ny) + 0.5) * a.shape[0] / ny).astype(int),
+                    a.shape[0] - 1)
+    ci = np.minimum(((np.arange(nx) + 0.5) * a.shape[1] / nx).astype(int),
+                    a.shape[1] - 1)
+    return a[ri][:, ci]
+
+
+def try_get(name, params, ny, nx):
     try:
-        r = requests.get(URL, params=params, headers=HEAD, timeout=180)
+        r = requests.get(URL, params=params, headers=HEAD, timeout=300)
     except Exception as ex:
         print("  [" + name + "] erreur reseau:", ex, flush=True)
         return None
@@ -45,18 +58,24 @@ def try_get(name, params):
     try:
         with MemoryFile(r.content) as mf:
             with mf.open() as ds:
-                return ds.read(1)
+                a = ds.read(1).astype("float32")
+                nd = ds.nodata
+        if nd is not None and nd == nd:
+            a[a == nd] = 0
+        print("  [" + name + "] recu", a.shape, flush=True)
+        return to_grid(a, ny, nx)
     except Exception as ex:
         print("  [" + name + "] TIFF illisible:", ex, flush=True)
         return None
 
 
 def fetch(w, s, e, n):
+    nx = int(round((e - w) * DEN))
+    ny = int(round((n - s) * DEN))
     for rnd in range(2):
         for name, params in variants(w, s, e, n):
-            a = try_get(name, params)
+            a = try_get(name, params, ny, nx)
             if a is not None:
-                print("  ok avec", name, a.shape, flush=True)
                 return a
         time.sleep(5 * (rnd + 1))
     return None
