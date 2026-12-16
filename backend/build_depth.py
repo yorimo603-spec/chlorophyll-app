@@ -1,6 +1,6 @@
 """Construit les tuiles de profondeur EMODnet (Mediterranee).
 Sortie: docs/depth/  (tuiles 4x4 degres, int16, gzip)"""
-import gzip, json, os, sys, time
+import gzip, json, os, re, sys, time
 import numpy as np
 import requests
 from rasterio.io import MemoryFile
@@ -11,39 +11,54 @@ DEN = 240            # pixels par degre (~460 m)
 OUT = "docs/depth"
 URL = "https://ows.emodnet-bathymetry.eu/wcs"
 RES = 1.0 / DEN
+HEAD = {"User-Agent": "Mozilla/5.0 (build-depth)"}
+
+
+def variants(w, s, e, n):
+    nx = int(round((e - w) * DEN))
+    ny = int(round((n - s) * DEN))
+    base = {
+        "service": "WCS", "version": "1.0.0",
+        "request": "GetCoverage", "coverage": "emodnet:mean",
+        "crs": "EPSG:4326", "BBOX": f"{w},{s},{e},{n}",
+        "format": "image/tiff", "interpolation": "nearest",
+    }
+    a = dict(base, resx=RES, resy=RES)
+    b = dict(base, width=nx, height=ny)
+    return [("resx", a), ("width", b)]
+
+
+def try_get(name, params):
+    try:
+        r = requests.get(URL, params=params, headers=HEAD, timeout=180)
+    except Exception as ex:
+        print("  [" + name + "] erreur reseau:", ex, flush=True)
+        return None
+    ok = r.status_code == 200 and r.content[:4] in (b"II*\x00", b"MM\x00*")
+    if not ok:
+        txt = r.content[:3000].decode("utf-8", "replace")
+        msgs = re.findall(r"<ows:ExceptionText>(.*?)</ows:ExceptionText>", txt, re.S)
+        print("  [" + name + "] refuse: HTTP", r.status_code, flush=True)
+        print("  MESSAGE:", " | ".join(m.strip() for m in msgs) or txt[:500],
+              flush=True)
+        return None
+    try:
+        with MemoryFile(r.content) as mf:
+            with mf.open() as ds:
+                return ds.read(1)
+    except Exception as ex:
+        print("  [" + name + "] TIFF illisible:", ex, flush=True)
+        return None
 
 
 def fetch(w, s, e, n):
-    nx = int(round((e - w) * DEN))
-    ny = int(round((n - s) * DEN))
-    params = {
-        "service": "wcs", "version": "1.0.0",
-        "request": "getcoverage", "coverage": "emodnet:mean",
-        "crs": "EPSG:4326", "BBOX": f"{w},{s},{e},{n}",
-        "format": "image/tiff", "interpolation": "nearest",
-        "resx": RES, "resy": RES,
-    }
-    headers = {"User-Agent": "Mozilla/5.0 (build-depth)"}
-    for attempt in range(2):
-        try:
-            r = requests.get(URL, params=params, headers=headers, timeout=180)
-            head = r.content[:4]
-            if r.status_code != 200 or head not in (b"II*\x00", b"MM\x00*"):
-                print("  reponse inattendue: HTTP", r.status_code,
-                      r.headers.get("Content-Type"), flush=True)
-                print("  URL:", r.url, flush=True)
-                print("  MESSAGE:", r.content[:1500].decode("utf-8", "replace"),
-                      flush=True)
-                raise ValueError("pas un TIFF")
-            with MemoryFile(r.content) as mf:
-                with mf.open() as ds:
-                    a = ds.read(1)
-            if a.shape != (ny, nx):
-                print("  taille recue", a.shape, "attendue", (ny, nx), flush=True)
-            return a
-        except Exception as ex:
-            print("  nouvel essai", attempt + 1, ex, flush=True)
-            time.sleep(5 * (attempt + 1))
+    for rnd in range(2):
+        for name, params in variants(w, s, e, n):
+            a = try_get(name, params)
+            if a is not None:
+                print("  ok avec", name, a.shape, flush=True)
+                return a
+        time.sleep(5 * (rnd + 1))
     return None
 
 
