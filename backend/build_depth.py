@@ -11,21 +11,24 @@ W, E, S, N = -8, 37, 30, 46
 TILE = 4
 DEN = 240            # pixels par degre (15 arcsec)
 OUT = "docs/depth"
-BASE = ("https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/"
-        "15s/15s_bed_elev_gtif/")
+BASE = "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/"
+CANDS = [("15s_surface_elev_gtif/", "surface"), ("15s_bed_elev_gtif/", "bed")]
 HEAD = {"User-Agent": "Mozilla/5.0 (build-depth)"}
 
 
-def src_name(top, left):
+def src_name(top, left, suffix):
     ns = "N" if top >= 0 else "S"
     ew = "E" if left >= 0 else "W"
-    return f"ETOPO_2022_v1_15s_{ns}{abs(top):02d}{ew}{abs(left):03d}_bed.tif"
+    return f"ETOPO_2022_v1_15s_{ns}{abs(top):02d}{ew}{abs(left):03d}_{suffix}.tif"
 
 
 def download(url, path):
     for attempt in range(4):
         try:
             with requests.get(url, headers=HEAD, stream=True, timeout=120) as r:
+                if r.status_code == 404:
+                    print("  404:", url, flush=True)
+                    return False
                 if r.status_code != 200:
                     raise ValueError("HTTP %s" % r.status_code)
                 size = 0
@@ -65,11 +68,16 @@ def main():
 
     for top in tops:
         for left in lefts:
-            name = src_name(top, left)
-            print("source", name, flush=True)
-            path = os.path.join(tempfile.gettempdir(), name)
-            if not download(BASE + name, path):
-                print("echec du telechargement de", name, flush=True)
+            path = os.path.join(tempfile.gettempdir(), "etopo_tile.tif")
+            ok = False
+            for folder, suffix in CANDS:
+                name = src_name(top, left, suffix)
+                print("source", name, flush=True)
+                if download(BASE + folder + name, path):
+                    ok = True
+                    break
+            if not ok:
+                print("echec: tuile introuvable", top, left, flush=True)
                 sys.exit(1)
 
             lonmin, lonmax = max(left, W), min(left + 15, E)
