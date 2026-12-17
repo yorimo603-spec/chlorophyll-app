@@ -1,6 +1,6 @@
 /* forecast-fix.js
    يشغّل forecast.js بعد تغيير شكل الرسم فقط:
-   التيارات = ذيول قصيرة رفيعة الطرف ، الأمواج = أسهم ثابتة منتظمة.
+   التيارات = ذيول قصيرة رفيعة الطرف ، الأمواج = موجات متحركة بألوان متدرجة.
    ملف forecast.js الأصلي يبقى كما هو. */
 (function () {
   function newDraw() {
@@ -10,31 +10,31 @@
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // ===== الأمواج: أسهم =====
+    // ===== الأمواج: قمم موج متحركة =====
     if (this.kind === 'wav') {
-      var GAP = 44;   // المسافة بين الأسهم
-      var LEN = 20;   // طول السهم
-      var p = new Path2D(), o = this.o;
-      for (var y = GAP / 2; y < v.H; y += GAP) {
-        for (var x = GAP / 2; x < v.W; x += GAP) {
-          if (!isSea(x, y) || !this.vel(x, y, o)) continue;
-          var s = Math.sqrt(o.vx * o.vx + o.vy * o.vy);
-          if (!(s > 0)) continue;
-          var dx = o.vx / s, dy = o.vy / s;
-          var hx = x + dx * LEN / 2, hy = y + dy * LEN / 2;
-          p.moveTo(x - dx * LEN / 2, y - dy * LEN / 2);
-          p.lineTo(hx, hy);
-          p.moveTo(hx - dx * 7 - dy * 5, hy - dy * 7 + dx * 5);
-          p.lineTo(hx, hy);
-          p.lineTo(hx - dx * 7 + dy * 5, hy - dy * 7 - dx * 5);
-        }
+      var SIZE = 8;     // نصف عرض الموجة (أكبر = موجة أعرض)
+      var w = [new Path2D(), new Path2D(), new Path2D()];
+      var o = this.o;
+      for (var j = 0; j < this.n; j += 2) {
+        if (this.cnt[j] < 1) continue;
+        var x = this.px[j], y = this.py[j];
+        if (!this.vel(x, y, o)) continue;
+        var s = Math.sqrt(o.vx * o.vx + o.vy * o.vy);
+        if (!(s > 0)) continue;
+        var dx = o.vx / s, dy = o.vy / s;
+        // ظهور واختفاء تدريجي
+        var life = Math.min(this.age[j], this.max[j] - this.age[j]);
+        var k = life < 10 ? 0 : (life < 22 ? 1 : 2);
+        // قوس عمودي على اتجاه الموج
+        w[k].moveTo(x - dy * SIZE - dx * 3, y + dx * SIZE - dy * 3);
+        w[k].quadraticCurveTo(x + dx * 4, y + dy * 4, x + dy * SIZE - dx * 3, y - dx * SIZE - dy * 3);
       }
-      ctx.strokeStyle = 'rgba(0,0,0,.35)';
-      ctx.lineWidth = 3.6;
-      ctx.stroke(p);
-      ctx.strokeStyle = 'rgba(255,255,255,.95)';
-      ctx.lineWidth = 1.8;
-      ctx.stroke(p);
+      var AL = [0.25, 0.55, 0.9];
+      ctx.lineWidth = 2;
+      for (var r = 0; r < 3; r++) {
+        ctx.strokeStyle = 'rgba(255,255,255,' + AL[r] + ')';
+        ctx.stroke(w[r]);
+      }
       return;
     }
 
@@ -77,6 +77,9 @@
   if (a > 0 && z > a) {
     src = src.slice(0, a) + 'Flow.prototype.draw = ' + newDraw.toString() + ';\n  ' + src.slice(z);
   }
+  // ألوان الأمواج المتدرجة
+  var COLORS = "var WAV_STOPS = [[0, '#3b62b0'], [1, '#3b7fc4'], [2, '#2fa6b0'], [3, '#3db35a'], [4, '#d6d84a'], [5, '#f0a03a'], [5.25, '#e0402a'], [6, '#b01e2e'], [7, '#6e0a1a']];";
+  src = src.replace(/var WAV_STOPS = .*;/, COLORS);
   var el = document.createElement('script');
   el.text = src;
   document.head.appendChild(el);
