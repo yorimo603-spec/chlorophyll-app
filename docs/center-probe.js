@@ -1,7 +1,7 @@
-/* center-probe.js (v5)
+/* center-probe.js (v6)
    مؤشر ثابت في وسط الخريطة يعرض قيمة الطبقة النشطة + عمق البحر.
-   الطبقات: التيارات (km/h + اتجاه) / الأمواج (م) / الحرارة (°C) / الرياح (km/h + اتجاه)
-   العمق: يُقرأ من بلاطات ETOPO 2022 المحفوظة في المجلد depth (بدون إنترنت خارجي). */
+   الطبقات: الكلوروفيل (mg/m³) / التيارات (km/h + اتجاه) / الأمواج (م) / الحرارة (°C) / الرياح (km/h + اتجاه)
+   ويلغي نافذة المعلومات التي كانت تظهر عند النقر على الخريطة. */
 (function () {
   'use strict';
 
@@ -91,17 +91,36 @@
   function getMap() {
     try { return (typeof map !== 'undefined') ? map : null; } catch (e) { return null; }
   }
+
+  // إلغاء نافذة المعلومات عند النقر على الخريطة
+  var m0 = getMap();
+  if (m0) m0.off('click');
+
   function isOn(id) {
     var b = document.getElementById(id);
     return !!(b && b.className === 'on');
+  }
+  function chlOn() {
+    var m = getMap();
+    return !!(m && window.chlLayer && m.hasLayer(window.chlLayer));
   }
   function active() {
     if (document.body.classList.contains('wp-open')) return 'wind';
     if (isOn('fbCur')) return 'cur';
     if (isOn('fbWav')) return 'wav';
     if (window.TEMP && TEMP.isOn && TEMP.isOn()) return 'tem';
+    if (chlOn()) return 'chl';
     return null;
   }
+
+  // ===== الكلوروفيل (نفس بيانات اليوم المعروض على الخريطة) =====
+  function chlAt(lat, lng) {
+    var out = [0, 0];
+    if (window.chlDz && samp(window.chlDz.p, lat, lng, out) === 1) return Math.pow(10, out[0]);
+    if (window.genP && samp(window.genP, lat, lng, out) === 1) return Math.pow(10, out[0]);
+    return null;
+  }
+
   // موضع المؤشر الذهبي في شريط الزمن (0..1)
   function frac(id) {
     var el = document.getElementById(id);
@@ -215,6 +234,10 @@
       elDep.style.display = 'none';
     }
   }
+  function onLand(m) {
+    var sz = m.getSize();
+    return !!(window.LAND && LAND.ready && LAND.ready() && LAND.isLand(sz.x / 2, sz.y / 2));
+  }
   function update() {
     var m = getMap();
     var layer = active();
@@ -236,14 +259,18 @@
       return;
     }
 
-    if (!ready) { load(); show('...', null, ''); return; }
+    var c = m.getCenter(), lat = c.lat, lng = c.lng;
 
-    var sz = m.getSize();
-    if (window.LAND && LAND.ready && LAND.ready() && LAND.isLand(sz.x / 2, sz.y / 2)) {
-      show('يابسة', null, '');
+    if (layer === 'chl') {
+      if (onLand(m)) { show('يابسة', null, ''); return; }
+      var chl = chlAt(lat, lng);
+      var txt = chl === null ? '--' : chl.toFixed(chl < 1 ? 3 : 2) + ' mg/m³';
+      show(txt, null, depthFor(lat, lng));
       return;
     }
-    var c = m.getCenter(), lat = c.lat, lng = c.lng;
+
+    if (!ready) { load(); show('...', null, ''); return; }
+    if (onLand(m)) { show('يابسة', null, ''); return; }
     var dep = depthFor(lat, lng);
 
     if (layer === 'cur' && CUR) {
