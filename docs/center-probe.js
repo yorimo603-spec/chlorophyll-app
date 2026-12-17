@@ -1,4 +1,4 @@
-/* center-probe.js (v6)
+/* center-probe.js (v7)
    مؤشر ثابت في وسط الخريطة يعرض قيمة الطبقة النشطة + عمق البحر.
    الطبقات: الكلوروفيل (mg/m³) / التيارات (km/h + اتجاه) / الأمواج (م) / الحرارة (°C) / الرياح (km/h + اتجاه)
    ويلغي نافذة المعلومات التي كانت تظهر عند النقر على الخريطة. */
@@ -73,6 +73,7 @@
     '#cpdep{display:none;direction:rtl;font-size:13px;font-weight:500;color:#9fd8ff}' +
     /* رفع زر الطبقات فوق فقاعة الساعة عند ظهور شريط الزمن */
     'body.fp-open #lbtn{bottom:calc(124px + env(safe-area-inset-bottom,0px))!important}';
+  css.textContent += '#cprobe{transition:opacity .4s}#cprobe.idle{opacity:0}';
   document.head.appendChild(css);
 
   var root = document.createElement('div');
@@ -300,6 +301,27 @@
       show('--', null, dep);
     }
   }
+
+  // ===== إخفاء المؤشر بعد ترك الخريطة =====
+  var HIDE_MS = 4000;   // المدة قبل الاختفاء (4000 = 4 ثوانٍ)
+  var idleT = null, down = false;
+  function wake() {
+    root.classList.remove('idle');
+    clearTimeout(idleT);
+    if (!down) idleT = setTimeout(function () { root.classList.add('idle'); }, HIDE_MS);
+  }
+  function press() { down = true; wake(); }
+  function release(e) {
+    if (e.touches && e.touches.length) return;
+    down = false;
+    wake();
+  }
+  document.addEventListener('touchstart', press, true);
+  document.addEventListener('touchend', release, true);
+  document.addEventListener('touchcancel', release, true);
+  document.addEventListener('mousedown', wake, true);
+  if (m0) m0.on('move zoom', wake);
+  wake();
 
   setInterval(update, 250);
 })();
