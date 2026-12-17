@@ -1,4 +1,4 @@
-/* chlpanel.js (v1) — لوحة سفلية لطبقة الكلوروفيل بأسلوب Windy
+/* chlpanel.js (v2) — لوحة سفلية لطبقة الكلوروفيل بأسلوب Windy
    شريط الأيام + زر الكنتور + المقياس الملوّن في الأسفل.
    اللوحة القديمة (#mpanel) تبقى مخفية وتعمل في الخلفية. */
 (function () {
@@ -13,6 +13,8 @@
     ':root{--cph:90px}' +
     '#mpanel{display:none!important}' +
     '#info{top:10px!important}' +
+    /* تاريخ البطاقة العلوية = اليوم المختار */
+    '#info.min[data-s]::before{content:attr(data-s)}' +
     '#cpan{position:fixed;left:0;right:0;bottom:env(safe-area-inset-bottom,0px);z-index:1001;display:none;direction:ltr}' +
     '#ctl{position:relative;display:flex;height:56px}' +
     '#cBtn{flex:0 0 56px;width:56px;height:56px;padding:0;border:0;border-radius:0;background:#4d4d4d;color:#fff3e2;display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent}' +
@@ -24,8 +26,8 @@
     '#cseg .cs{flex:1;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;direction:rtl;white-space:nowrap;background:#4a4a4a}' +
     '#cseg .cs.alt{background:#3a3a3a}' +
     '#chd{position:absolute;top:0;bottom:0;left:12.5%;width:0;pointer-events:none;transition:left .18s ease}' +
-    '#cline{position:absolute;top:0;bottom:0;left:-1.5px;width:3px;background:rgba(214,158,10,.92)}' +
-    '#cknob{position:absolute;left:-14px;top:50%;margin-top:-14px;width:28px;height:28px;box-sizing:border-box;border-radius:50%;background:#d4980a;border:3px solid #fff3e2;box-shadow:0 2px 6px rgba(0,0,0,.45)}' +
+    /* خط ذهبي قصير بدون دائرة، حتى لا يغطي اسم اليوم */
+    '#cline{position:absolute;top:0;height:14px;left:-1.5px;width:3px;background:#d4980a}' +
     '#cbub{position:absolute;bottom:100%;left:0;transform:translateX(-50%);margin-bottom:8px;background:#d4980a;color:#fff;font-size:17px;line-height:1;font-weight:500;padding:6px 14px;border-radius:10px;white-space:nowrap;direction:ltr;box-shadow:0 2px 6px rgba(0,0,0,.35)}' +
     '#cbub::after{content:"";position:absolute;left:50%;top:100%;margin-left:-8px;border-style:solid;border-width:8px 8px 0 8px;border-color:#d4980a transparent transparent transparent}' +
     /* المقياس القديم يُنقل إلى اللوحة ويصبح شريطاً بأرقام فوقه */
@@ -33,8 +35,8 @@
     '#cpan #legend>div:first-child{position:absolute;left:0;right:0;top:0;line-height:30px;text-align:center;z-index:2;color:#fff;font-size:12px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.85);pointer-events:none;direction:rtl}' +
     '#cpan #bar{position:absolute!important;left:0;top:0;width:100%!important;height:30px!important;margin:0!important;border-radius:0!important}' +
     '#cpan #nums{position:absolute;left:0;right:0;top:0;height:30px;line-height:30px;padding:0 10px;box-sizing:border-box;z-index:3;direction:ltr;color:#fff;font-size:13px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.85);pointer-events:none}' +
-    /* رفع زر الطبقات وحقوق الخريطة فوق اللوحة */
-    'html body.cp-open #lbtn{bottom:calc(var(--cph) + 12px + env(safe-area-inset-bottom,0px))!important}' +
+    /* زر الطبقات فوق فقاعة التاريخ، وحقوق الخريطة فوق اللوحة */
+    'html body.cp-open #lbtn{bottom:calc(var(--cph) + 48px + env(safe-area-inset-bottom,0px))!important}' +
     'html body.cp-open .leaflet-bottom{bottom:calc(var(--cph) + 4px + env(safe-area-inset-bottom,0px))!important}';
   D.head.appendChild(css);
 
@@ -48,7 +50,7 @@
     '<div id="ctl">' +
     '<button id="cBtn" aria-label="كنتور">' + ICON + '</button>' +
     '<div id="ctrack"><div id="cseg">' + seg + '</div>' +
-    '<div id="chd"><div id="cbub">--</div><div id="cline"></div><div id="cknob"></div></div></div>' +
+    '<div id="chd"><div id="cbub">--</div><div id="cline"></div></div></div>' +
     '</div>';
   D.body.appendChild(panel);
 
@@ -85,14 +87,15 @@
     return 0;
   }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
-  function dateLabel(i) {
-    var s = window.__ld;   // dd-mm-yyyy
-    if (!s) return LABELS[3 - i];
+  // تاريخ اليوم المختار بصيغة dd-mm-yyyy
+  function fullDate(i) {
+    var s = window.__ld;
+    if (!s) return '';
     var p = s.split('-');
     var d = new Date(Date.UTC(+p[2], +p[1] - 1, +p[0]));
-    if (isNaN(d.getTime())) return LABELS[3 - i];
+    if (isNaN(d.getTime())) return '';
     d.setUTCDate(d.getUTCDate() - i);
-    return pad(d.getUTCDate()) + '-' + pad(d.getUTCMonth() + 1);
+    return pad(d.getUTCDate()) + '-' + pad(d.getUTCMonth() + 1) + '-' + d.getUTCFullYear();
   }
 
   function refresh() {
@@ -102,8 +105,11 @@
     if (!show) return;
     var i = curIndex();
     hd.style.left = ((3 - i + 0.5) * 25) + '%';
-    var t = dateLabel(i);
+    var full = fullDate(i);
+    var t = full ? full.slice(0, 5) : LABELS[3 - i];
     if (bub.textContent !== t) bub.textContent = t;
+    var inf = D.getElementById('info');
+    if (inf && full) inf.setAttribute('data-s', full);
     var c = D.getElementById('mCont');
     btn.className = (c && c.className === 'on') ? 'on' : '';
     D.documentElement.style.setProperty('--cph', panel.offsetHeight + 'px');
