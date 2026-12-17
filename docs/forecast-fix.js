@@ -12,7 +12,7 @@
 
     // ===== الأمواج: قمم موج متحركة =====
     if (this.kind === 'wav') {
-      var SIZE = 8;     // نصف عرض الموجة (أكبر = موجة أعرض)
+      var SIZE = 5;     // نصف عرض الموجة (أكبر = موجة أعرض)
       var w = [new Path2D(), new Path2D(), new Path2D()];
       var o = this.o;
       for (var j = 0; j < this.n; j += 2) {
@@ -26,11 +26,11 @@
         var life = Math.min(this.age[j], this.max[j] - this.age[j]);
         var k = life < 10 ? 0 : (life < 22 ? 1 : 2);
         // قوس عمودي على اتجاه الموج
-        w[k].moveTo(x - dy * SIZE - dx * 3, y + dx * SIZE - dy * 3);
-        w[k].quadraticCurveTo(x + dx * 4, y + dy * 4, x + dy * SIZE - dx * 3, y - dx * SIZE - dy * 3);
+        w[k].moveTo(x - dy * SIZE - dx * 2, y + dx * SIZE - dy * 2);
+        w[k].quadraticCurveTo(x + dx * 2.5, y + dy * 2.5, x + dy * SIZE - dx * 2, y - dx * SIZE - dy * 2);
       }
       var AL = [0.25, 0.55, 0.9];
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.5;
       for (var r = 0; r < 3; r++) {
         ctx.strokeStyle = 'rgba(255,255,255,' + AL[r] + ')';
         ctx.stroke(w[r]);
@@ -80,6 +80,10 @@
   // ألوان الأمواج المتدرجة
   var COLORS = "var WAV_STOPS = [[0, '#3b62b0'], [1, '#3b7fc4'], [2, '#2fa6b0'], [3, '#3db35a'], [4, '#d6d84a'], [5, '#f0a03a'], [5.25, '#e0402a'], [6, '#b01e2e'], [7, '#6e0a1a']];";
   src = src.replace(/var WAV_STOPS = .*;/, COLORS);
+  // سرعة حركة الأمواج: 1 = السرعة القديمة ، أصغر = أبطأ
+  var WAVE_SPEED = 0.45;
+  src = src.replace('this.step(k);', "this.step(this.kind === 'wav' ? k * " + WAVE_SPEED + " : k);");
+
   var el = document.createElement('script');
   el.text = src;
   document.head.appendChild(el);
