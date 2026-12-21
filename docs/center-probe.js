@@ -1,4 +1,4 @@
-/* center-probe.js (v7)
+/* center-probe.js (v8)
    مؤشر ثابت في وسط الخريطة يعرض قيمة الطبقة النشطة + عمق البحر.
    الطبقات: الكلوروفيل (mg/m³) / التيارات (km/h + اتجاه) / الأمواج (م) / الحرارة (°C) / الرياح (km/h + اتجاه)
    ويلغي نافذة المعلومات التي كانت تظهر عند النقر على الخريطة. */
@@ -110,6 +110,7 @@
     if (isOn('fbCur')) return 'cur';
     if (isOn('fbWav')) return 'wav';
     if (window.TEMP && TEMP.isOn && TEMP.isOn()) return 'tem';
+    if (window.PLK && PLK.isOn()) return 'plk';
     if (chlOn()) return 'chl';
     return null;
   }
@@ -261,6 +262,13 @@
     }
 
     var c = m.getCenter(), lat = c.lat, lng = c.lng;
+
+    if (layer === 'plk') {
+      if (onLand(m)) { show('يابسة', null, ''); return; }
+      var pv = PLK.at(lat, lng);
+      show(pv === null ? '--' : pv.toFixed(2) + ' mmol C/m³', null, depthFor(lat, lng));
+      return;
+    }
 
     if (layer === 'chl') {
       if (onLand(m)) { show('يابسة', null, ''); return; }
