@@ -1,4 +1,4 @@
-/* plankton.js (v1) — طبقة البلانكتون الحيواني (نموذج Copernicus) بتحديث يومي.
+/* plankton.js (v3) — طبقة البلانكتون الحيواني (نموذج Copernicus) بتحديث يومي.
    تقرأ ملفات docs/zoo_latest.json و zoo_1..3.json وتظهر في قائمة الطبقات. */
 (function () {
   'use strict';
@@ -70,7 +70,37 @@
     var cv = D.createElement('canvas');
     cv.width = W; cv.height = H;
     var cx = cv.getContext('2d'), img = cx.createImageData(W, H), px = img.data;
-    var vals = d.values, span = hi - lo;
+    var span = hi - lo;
+    // شبكة مع تمديد القيم قليلاً نحو الساحل ثم يُقصّ بقناع اليابسة الحقيقي
+    var grid = new Float32Array(nx * ny);
+    for (var gy = 0; gy < ny; gy++) {
+      for (var gx = 0; gx < nx; gx++) {
+        var gv = d.values[gy][gx];
+        grid[gy * nx + gx] = (gv === null || gv === undefined) ? NaN : gv;
+      }
+    }
+    for (var pass = 0; pass < 4; pass++) {
+      var nxt = new Float32Array(grid);
+      for (var yy2 = 0; yy2 < ny; yy2++) {
+        for (var xx2 = 0; xx2 < nx; xx2++) {
+          var ii = yy2 * nx + xx2;
+          if (grid[ii] === grid[ii]) continue;
+          var sm = 0, ct = 0;
+          for (var oy = -1; oy <= 1; oy++) {
+            var ay = yy2 + oy;
+            if (ay < 0 || ay >= ny) continue;
+            for (var ox = -1; ox <= 1; ox++) {
+              var ax = xx2 + ox;
+              if (ax < 0 || ax >= nx) continue;
+              var q = grid[ay * nx + ax];
+              if (q === q) { sm += q; ct++; }
+            }
+          }
+          if (ct) nxt[ii] = sm / ct;
+        }
+      }
+      grid = nxt;
+    }
     for (var y = 0; y < H; y++) {
       var lat = invMerc(yTop - (y + 0.5) / H * (yTop - yBot));
       var fy = (asc ? (lat - minLat) : (maxLat - lat)) / (maxLat - minLat) * (ny - 1);
@@ -80,8 +110,8 @@
         for (var dy = 0; dy < 2; dy++) {
           var yy = y0 + dy;
           if (yy < 0 || yy >= ny) continue;
-          var v = vals[yy][x];
-          if (v === null || v === undefined) continue;
+          var v = grid[yy * nx + x];
+          if (v !== v) continue;
           var w = dy ? ty : 1 - ty;
           s += v * w; ws += w;
         }
@@ -93,7 +123,7 @@
       }
     }
     cx.putImageData(img, 0, 0);
-    return { url: cv.toDataURL('image/png'), bounds: [[minLat, minLon], [maxLat, maxLon]] };
+    return { cv: cv, bounds: [[minLat, minLon], [maxLat, maxLon]] };
   }
 
   function setScale(d) {
@@ -105,6 +135,87 @@
     hi = a[Math.floor(a.length * 0.98)];
     if (hi - lo < 0.01) hi = lo + 0.01;
   }
+
+  var PlkLayer = L.Layer.extend({
+    onAdd: function (m) {
+      this._map = m;
+      if (!this._c) {
+        var c = D.createElement('canvas');
+        c.style.position = 'absolute';
+        c.style.left = '0';
+        c.style.top = '0';
+        c.style.pointerEvents = 'none';
+        c.className = 'leaflet-zoom-animated';
+        this._c = c;
+        this._x = c.getContext('2d');
+      }
+      m.getPane('overlayPane').appendChild(this._c);
+      m.on('moveend resize', this._draw, this);
+      m.on('zoom', this._onZoom, this);
+      m.on('zoomanim', this._onZoomAnim, this);
+      this._draw();
+    },
+    onRemove: function (m) {
+      m.off('moveend resize', this._draw, this);
+      m.off('zoom', this._onZoom, this);
+      m.off('zoomanim', this._onZoomAnim, this);
+      if (this._c.parentNode) this._c.parentNode.removeChild(this._c);
+    },
+    setImg: function (i) { this._i = i; if (this._map) this._draw(); },
+    _place: function (fn) {
+      if (!this._tl || !this._br || !this._W) return;
+      var nw = fn(this._tl), se = fn(this._br), sc = (se.x - nw.x) / this._W;
+      if (sc > 0) L.DomUtil.setTransform(this._c, nw, sc);
+    },
+    _onZoom: function () {
+      var m = this._map;
+      this._place(function (ll) { return m.latLngToLayerPoint(ll); });
+    },
+    _onZoomAnim: function (e) {
+      var m = this._map;
+      this._place(function (ll) { return m._latLngToNewLayerPoint(ll, e.zoom, e.center); });
+    },
+    _draw: function () {
+      var m = this._map;
+      if (!m || !this._i) return;
+      var sz = m.getSize(), W = sz.x, H = sz.y;
+      if (!(W > 0 && H > 0)) return;
+      var dpr = Math.min(window.devicePixelRatio || 1, 2), c = this._c, x = this._x;
+      var cw = Math.round(W * dpr), ch = Math.round(H * dpr);
+      if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+      c.style.width = W + 'px';
+      c.style.height = H + 'px';
+      L.DomUtil.setPosition(c, m.containerPointToLayerPoint([0, 0]));
+      this._tl = m.containerPointToLatLng(L.point(0, 0));
+      this._br = m.containerPointToLatLng(L.point(W, H));
+      this._W = W;
+      x.setTransform(dpr, 0, 0, dpr, 0, 0);
+      x.clearRect(0, 0, W, H);
+      var b = this._i.bounds, cv = this._i.cv;
+      var nw = m.latLngToContainerPoint([b[1][0], b[0][1]]);
+      var se = m.latLngToContainerPoint([b[0][0], b[1][1]]);
+      var dw = se.x - nw.x, dh = se.y - nw.y;
+      if (dw > 0 && dh > 0) {
+        var u0 = Math.max(0, -nw.x / dw), u1 = Math.min(1, (W - nw.x) / dw);
+        var v0 = Math.max(0, -nw.y / dh), v1 = Math.min(1, (H - nw.y) / dh);
+        if (u1 > u0 && v1 > v0) {
+          x.imageSmoothingEnabled = true;
+          x.drawImage(cv, u0 * cv.width, v0 * cv.height, (u1 - u0) * cv.width, (v1 - v0) * cv.height,
+            nw.x + u0 * dw, nw.y + v0 * dh, (u1 - u0) * dw, (v1 - v0) * dh);
+        }
+      }
+      // قص اليابسة بنفس طريقة الكلوروفيل
+      if (window.LAND && LAND.ready()) {
+        LAND.clip(x, m, W, H);
+        c.style.visibility = 'visible';
+      } else {
+        c.style.visibility = 'hidden';
+        var self = this;
+        clearTimeout(this._rt);
+        this._rt = setTimeout(function () { if (self._map) self._draw(); }, 400);
+      }
+    }
+  });
 
   function legend(date) {
     var parts = [];
@@ -136,8 +247,9 @@
     function draw() {
       if (my !== token || !on) return;
       if (!imgs[fi]) imgs[fi] = render(data[fi]);
-      if (layer) map.removeLayer(layer);
-      layer = L.imageOverlay(imgs[fi].url, imgs[fi].bounds, { opacity: 0.9, interactive: false }).addTo(map);
+      if (!layer) layer = new PlkLayer();
+      if (!map.hasLayer(layer)) layer.addTo(map);
+      layer.setImg(imgs[fi]);
       legend(data[fi].date);
     }
     if (data[fi]) { draw(); return; }
@@ -165,7 +277,7 @@
       showDay(cur);
     } else {
       token++;
-      if (layer) { map.removeLayer(layer); layer = null; }
+      if (layer && map.hasLayer(layer)) map.removeLayer(layer);
     }
   }
 
