@@ -178,6 +178,21 @@
     L.DomEvent.disableScrollPropagation(panel);
   }
 
+  // قراءة القيمة عند نقطة (يستعملها المؤشر في وسط الخريطة)
+  window.PLK = {
+    isOn: function () { return on; },
+    at: function (lat, lng) {
+      var d = data[3 - cur];
+      if (!d) return null;
+      var la = d.lats, lo = d.lons, ny = la.length, nx = lo.length;
+      var iy = Math.round((lat - la[0]) / (la[ny - 1] - la[0]) * (ny - 1));
+      var ix = Math.round((lng - lo[0]) / (lo[nx - 1] - lo[0]) * (nx - 1));
+      if (iy < 0 || iy >= ny || ix < 0 || ix >= nx) return null;
+      var v = d.values[iy][ix];
+      return (v === null || v === undefined) ? null : v;
+    }
+  };
+
   // إذا فُعّلت طبقة أخرى من القائمة، تُغلق طبقة البلانكتون
   setInterval(function () {
     if (!on || Date.now() < grace) return;
