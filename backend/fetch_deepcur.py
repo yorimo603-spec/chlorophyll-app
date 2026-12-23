@@ -1,17 +1,16 @@
-"""Courants en profondeur (30, 50, 100 m), 72 h, cotes algeriennes,
-pleine resolution du modele (environ 4,2 km).
+"""Courants en profondeur (30, 50, 100 m), 72 h, cote algerienne, 4,2 km.
 Ecrit docs/forecast_deep_30.json, _50.json et _100.json
 """
 import os
 import sys
 import json
 
-import numpy as np
 import fetch_phy as phy
 
 DATASET = "cmems_mod_med_phy-cur_anfc_4.2km-3D_PT1H-m"
 DEPTHS = [30, 50, 100]
 VARS = {"u": "uo", "v": "vo"}
+FILL = 4   # cellules estimees vers le rivage (augmenter si un vide reste)
 BOX_DZ = dict(
     minimum_longitude=-3.0,
     maximum_longitude=10.0,
@@ -30,7 +29,7 @@ def make_layer(ds, depth):
         "lons": [round(float(x), 4) for x in ds["longitude"].values],
     }
     for key, var in VARS.items():
-        layer[key] = phy.clean(np.asarray(ds[var].values))
+        layer[key] = phy.clean(phy.fill_coast(ds[var].values, FILL))
     return layer
 
 
