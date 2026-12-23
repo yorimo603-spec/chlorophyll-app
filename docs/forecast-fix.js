@@ -149,7 +149,7 @@
   });
   src = src.replace('st.layer = w;', "st.layer = w; if (depthBar) depthBar.style.display = w === 'cur' ? 'flex' : 'none';");
 
-  var el = document.createElement('script');
+  src = src.replace('1 - 0.72 * this.zoomFade()', '1 - 0.15 * this.zoomFade()');
   el.text = src;
   document.head.appendChild(el);
 })();
