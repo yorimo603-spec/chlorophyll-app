@@ -1,5 +1,6 @@
-/* probe-fix.js
-   يشغّل center-probe.js مع قراءة تيار العمق المختار. */
+/* probe-fix.js (v2)
+   يشغّل center-probe.js مع قراءة تيار العمق المختار،
+   ويكتب "القاع أقل من ..." عندما يكون البحر أقل عمقا من الطبقة. */
 (function () {
   function deepCode() {
     var DEEP = {};
@@ -30,6 +31,11 @@
     }
     function showDeep(lat, lng, dep) {
       var d = deepDepth(), g = DEEP[d], fr = frac('fhd');
+      var sea = dep.match(/\d+/);   // عمق البحر في هذه النقطة
+      if (sea && Number(sea[0]) < d) {
+        show('القاع أقل من ' + d + ' م', null, dep);
+        return;
+      }
       var label = 'عند ' + d + ' م' + (dep ? ' · ' + dep : '');
       if (!g) loadDeep(d);
       if (!g || g === 'loading' || fr === null) { show('...', null, label); return; }
