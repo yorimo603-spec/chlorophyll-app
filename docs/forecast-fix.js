@@ -1,7 +1,6 @@
-/* forecast-fix.js
-   يشغّل forecast.js بعد تغيير شكل الرسم فقط:
-   التيارات = ذيول قصيرة رفيعة الطرف ، الأمواج = موجات متحركة بألوان متدرجة.
-   ملف forecast.js الأصلي يبقى كما هو. */
+/* forecast-fix.js (v4)
+   يشغّل forecast.js بعد تعديله: ذيول قصيرة، أمواج متحركة،
+   وأزرار تيارات العمق (30 / 50 / 100 م). */
 (function () {
   function newDraw() {
     var ctx = this.ctx, v = VIEW;
@@ -10,9 +9,9 @@
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // ===== الأمواج: قمم موج متحركة =====
+    // ===== الأمواج =====
     if (this.kind === 'wav') {
-      var SIZE = 5;     // نصف عرض الموجة (أكبر = موجة أعرض)
+      var SIZE = 5;
       var w = [new Path2D(), new Path2D(), new Path2D()];
       var o = this.o;
       for (var j = 0; j < this.n; j += 2) {
@@ -22,10 +21,8 @@
         var s = Math.sqrt(o.vx * o.vx + o.vy * o.vy);
         if (!(s > 0)) continue;
         var dx = o.vx / s, dy = o.vy / s;
-        // ظهور واختفاء تدريجي
         var life = Math.min(this.age[j], this.max[j] - this.age[j]);
         var k = life < 10 ? 0 : (life < 22 ? 1 : 2);
-        // قوس عمودي على اتجاه الموج
         w[k].moveTo(x - dy * SIZE - dx * 2, y + dx * SIZE - dy * 2);
         w[k].quadraticCurveTo(x + dx * 2.5, y + dy * 2.5, x + dy * SIZE - dx * 2, y - dx * SIZE - dy * 2);
       }
@@ -38,8 +35,8 @@
       return;
     }
 
-    // ===== التيارات: ذيول قصيرة =====
-    var TRAIL = 22;   // طول الذيل (أصغر = أقصر)
+    // ===== التيارات =====
+    var TRAIL = 22;
     var paths = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
     for (var i = 0; i < this.n; i++) {
       var m = Math.min(this.cnt[i], TRAIL, Math.floor(this.max[i] - this.age[i]));
@@ -67,22 +64,90 @@
     }
   }
 
-  // قراءة forecast.js ثم استبدال دالة الرسم وتشغيله
+  // ===== أزرار العمق (تُضاف داخل forecast.js) =====
+  function depthSetup() {
+    var surf = cur, cache = {}, wanted = 0, depthBar = null;
+
+    function useCur(g) {
+      cur = g;
+      curOff = off(g);
+      curFlow.g = g;
+      curFlow.off = curOff;
+      if (curFlow.on) curFlow.reset();
+      ui.read.innerHTML = '';
+    }
+    function mark(d) {
+      var list = depthBar.children;
+      for (var i = 0; i < list.length; i++) {
+        var on = Number(list[i].getAttribute('data-d')) === d;
+        list[i].style.background = on ? '#d4980a' : 'rgba(11,24,41,.92)';
+      }
+    }
+    function pick(d) {
+      wanted = d;
+      mark(d);
+      if (d === 0) { useCur(surf); return; }
+      if (cache[d]) { useCur(cache[d]); return; }
+      ui.read.innerHTML = 'جاري التحميل...';
+      fetch('forecast_deep_' + d + '.json?v=' + Date.now())
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
+        .then(function (j) {
+          var g = buildCur(j.layers.cur);
+          g.u = smoothArr(g, smoothArr(g, g.u));
+          g.v = smoothArr(g, smoothArr(g, g.v));
+          cache[d] = g;
+          if (wanted === d) useCur(g);
+        })
+        .catch(function () {
+          if (wanted === d) ui.read.innerHTML = 'تعذّر تحميل عمق ' + d + ' م';
+        });
+    }
+
+    if (surf) {
+      depthBar = document.createElement('div');
+      depthBar.style.cssText = 'display:none;position:absolute;left:10px;bottom:100%;margin-bottom:46px;gap:6px;direction:rtl;pointer-events:auto';
+      [0, 30, 50, 100].forEach(function (d) {
+        var b = document.createElement('button');
+        b.textContent = d === 0 ? 'السطح' : d + ' م';
+        b.setAttribute('data-d', d);
+        b.style.cssText = 'min-width:52px;height:34px;padding:0 10px;border:1px solid rgba(255,255,255,.2);border-radius:10px;color:#fff;font-size:13px';
+        b.onclick = function () { pick(d); };
+        depthBar.appendChild(b);
+      });
+      ui.body.appendChild(depthBar);
+      mark(0);
+      var css = document.createElement('style');
+      css.textContent = '#fpanel #fread{margin-bottom:90px}';
+      document.head.appendChild(css);
+    }
+  }
+
   var req = new XMLHttpRequest();
   req.open('GET', 'forecast.js?t=' + Date.now(), false);
   req.send();
   var src = req.responseText;
+
   var a = src.indexOf('Flow.prototype.draw = function');
   var z = src.indexOf('Flow.prototype.frame = function');
   if (a > 0 && z > a) {
     src = src.slice(0, a) + 'Flow.prototype.draw = ' + newDraw.toString() + ';\n  ' + src.slice(z);
   }
-  // ألوان الأمواج المتدرجة
+
   var COLORS = "var WAV_STOPS = [[0, '#3b62b0'], [1, '#3b7fc4'], [2, '#2fa6b0'], [3, '#3db35a'], [4, '#d6d84a'], [5, '#f0a03a'], [5.25, '#e0402a'], [6, '#b01e2e'], [7, '#6e0a1a']];";
   src = src.replace(/var WAV_STOPS = .*;/, COLORS);
-  // سرعة حركة الأمواج: 1 = السرعة القديمة ، أصغر = أبطأ
+
   var WAVE_SPEED = 0.45;
   src = src.replace('this.step(k);', "this.step(this.kind === 'wav' ? k * " + WAVE_SPEED + " : k);");
+
+  var code = depthSetup.toString();
+  code = code.slice(code.indexOf('{') + 1, code.lastIndexOf('}'));
+  src = src.replace('function refresh() {', function () {
+    return code + '\n    function refresh() {';
+  });
+  src = src.replace('st.layer = w;', "st.layer = w; if (depthBar) depthBar.style.display = w === 'cur' ? 'flex' : 'none';");
 
   var el = document.createElement('script');
   el.text = src;
