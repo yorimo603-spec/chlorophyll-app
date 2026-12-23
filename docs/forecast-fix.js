@@ -1,6 +1,6 @@
-/* forecast-fix.js (v4)
+/* forecast-fix.js (v8)
    يشغّل forecast.js بعد تعديله: ذيول قصيرة، أمواج متحركة،
-   وأزرار تيارات العمق (30 / 50 / 100 م). */
+   أزرار تيارات العمق (30 / 50 / 100 م)، وألوان أقوى عند التقريب. */
 (function () {
   function newDraw() {
     var ctx = this.ctx, v = VIEW;
@@ -149,7 +149,10 @@
   });
   src = src.replace('st.layer = w;', "st.layer = w; if (depthBar) depthBar.style.display = w === 'cur' ? 'flex' : 'none';");
 
+  // ألوان التيارات أقوى عند التقريب (0 = أقوى ، 0.72 = الأصلي)
   src = src.replace('1 - 0.72 * this.zoomFade()', '1 - 0.15 * this.zoomFade()');
+
+  var el = document.createElement('script');
   el.text = src;
   document.head.appendChild(el);
 })();
