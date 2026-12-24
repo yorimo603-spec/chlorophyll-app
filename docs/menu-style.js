@@ -1,57 +1,108 @@
-/* menu-style.js (v1): أيقونات متحركة وألوان معبرة لقائمة الطبقات */
+/* menu-style.js (v2): صور مصغرة لكل طبقة */
 (function () {
   'use strict';
-  var css = document.createElement('style');
-  css.textContent = [
-    '#lpan .lc .lt{overflow:hidden;box-shadow:0 4px 12px rgba(0,0,0,.45);transition:transform .15s}',
-    '#lpan .lc:active .lt{transform:scale(.92)}',
-    '#lpan .lc .lt svg.ms{width:100%!important;height:100%!important}',
-    '.ms .flow{stroke-dasharray:18 10;animation:msflow 1.4s linear infinite}',
-    '.ms .fast{animation-duration:.8s}',
-    '.ms .wave{animation:mswave 2s linear infinite}',
-    '.ms .leaf{transform-origin:50px 65px;animation:mssway 2.6s ease-in-out infinite alternate}',
-    '.ms .merc{transform-origin:50px 56px;animation:msrise 2.4s ease-in-out infinite alternate}',
-    '.ms .dot{animation:msfloat 2s ease-in-out infinite alternate}',
-    '.ms .orbit{transform-origin:50px 40px;animation:msspin 5s linear infinite}',
-    '@keyframes msflow{to{stroke-dashoffset:-28}}',
-    '@keyframes mswave{to{transform:translateX(-40px)}}',
-    '@keyframes mssway{from{transform:rotate(-9deg)}to{transform:rotate(9deg)}}',
-    '@keyframes msrise{from{transform:scaleY(.25)}to{transform:scaleY(1)}}',
-    '@keyframes msfloat{from{transform:translateY(-4px)}to{transform:translateY(5px)}}',
-    '@keyframes msspin{to{transform:rotate(360deg)}}'
-  ].join('');
-  document.head.appendChild(css);
+  var COAST = [[0,128],[30,118],[55,123],[80,106],[115,112],[135,96],[160,104],[190,88],[215,98],[240,90]];
 
-  function wave(y, o) {
-    return '<path opacity="' + o + '" d="M-10 ' + y + ' q10 -10 20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0"/>';
+  function line(c) {
+    c.beginPath();
+    COAST.forEach(function (p, i) { c[i ? 'lineTo' : 'moveTo'](p[0], p[1]); });
   }
-  function dot(x, y, r, c, d) {
-    return '<circle class="dot" style="animation-delay:-' + d + 's" cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + c + '" stroke="none"/>';
+  function sea(c, colors) {
+    var g = c.createLinearGradient(0, 0, 0, 130);
+    colors.forEach(function (k, i) { g.addColorStop(i / (colors.length - 1), k); });
+    c.fillStyle = g;
+    c.fillRect(0, 0, 240, 180);
+  }
+  function bands(c, colors) {
+    c.lineJoin = c.lineCap = 'round';
+    colors.forEach(function (k, i) {
+      c.strokeStyle = k;
+      c.lineWidth = 90 - i * 22;
+      line(c);
+      c.stroke();
+    });
+  }
+  function land(c) {
+    line(c);
+    c.lineTo(240, 180);
+    c.lineTo(0, 180);
+    c.closePath();
+    var g = c.createLinearGradient(0, 95, 0, 180);
+    g.addColorStop(0, '#3f5d34');
+    g.addColorStop(0.5, '#8a7f4e');
+    g.addColorStop(1, '#d9b982');
+    c.fillStyle = g;
+    c.fill();
+    line(c);
+    c.strokeStyle = '#fff';
+    c.lineWidth = 2;
+    c.stroke();
+  }
+  function strokes(c, n, len, slope, bend) {
+    c.lineCap = 'round';
+    for (var i = 0; i < n; i++) {
+      var x = (i * 67) % 250 - 10, y = (i * 37) % 120 + 4;
+      c.strokeStyle = 'rgba(255,255,255,' + (0.35 + (i % 4) * 0.18) + ')';
+      c.lineWidth = 2.5;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.quadraticCurveTo(x + len / 2, y - bend, x + len, y + slope);
+      c.stroke();
+    }
   }
 
-  var ICONS = {
-    mChl: ['#064e3b,#16a34a,#a3e635',
-      '<g class="leaf"><path d="M50 66C22 52 28 20 72 14C78 46 70 62 50 66Z" fill="#d9f99d" stroke="none"/><path d="M50 72V62M50 62L66 24M54 50l-12-8M59 39l10-1" stroke="#166534"/></g>'],
-    mCur: ['#0c2461,#1e6fd9,#22d3ee',
-      '<path class="flow" d="M8 22C30 6 55 40 90 20"/><path class="flow" d="M8 42C30 26 55 60 90 40" stroke="#a5f3fc"/><path class="flow" d="M8 62C30 46 55 80 90 60"/><path d="M82 16l9 4-5 8M82 36l9 4-5 8"/>'],
-    mWav: ['#172554,#2563eb,#38bdf8',
-      '<g class="wave">' + wave(28, 0.55) + wave(45, 1) + wave(62, 0.75) + '</g>'],
-    mTemp: ['#1d4ed8,#f59e0b,#dc2626',
-      '<path d="M43 14a7 7 0 0 1 14 0v34a13 13 0 1 1-14 0Z" fill="rgba(255,255,255,.9)" stroke="none"/><rect class="merc" x="47" y="18" width="6" height="40" rx="3" fill="#dc2626" stroke="none"/><circle cx="50" cy="59" r="8" fill="#dc2626" stroke="none"/><path d="M66 20h8M66 32h8M66 44h8"/>'],
-    mWind: ['#334155,#0ea5a4,#99f6e4',
-      '<path class="flow fast" d="M10 28H62c14 0 14-18 1-15"/><path class="flow fast" d="M10 42H76c16 0 14 20 0 16"/><path class="flow fast" d="M16 56H50"/>'],
-    mPlk: ['#2e1065,#7c3aed,#2dd4bf',
-      dot(28, 30, 9, '#f0abfc', 0) + dot(58, 22, 6, '#a7f3d0', 0.7) + dot(72, 50, 11, '#fde68a', 1.2) + dot(40, 56, 7, '#bae6fd', 0.4) + dot(52, 40, 4, '#fff', 1.6)],
-    mTrue: ['#020617,#0f172a,#1e3a8a',
-      '<circle cx="50" cy="40" r="21" fill="#2563eb" stroke="#93c5fd" stroke-width="2"/><path d="M36 30q10-10 18-3q-2 9-10 8t-8-5M52 45q11-4 14 3q-5 10-11 9z" fill="#4ade80" stroke="none"/><g class="orbit"><rect x="46" y="6" width="8" height="8" rx="2" fill="#fbbf24" stroke="none"/><path d="M36 10h9M55 10h9" stroke="#e2e8f0" stroke-width="5"/></g>']
+  var DRAW = {
+    mChl: function (c) {
+      sea(c, ['#2a0a7a', '#1634c4']);
+      bands(c, ['#0a6fe0', '#00d0e0', '#3ccf4e', '#ffd500']);
+    },
+    mCur: function (c) {
+      sea(c, ['#0b1f6b', '#1668c9', '#19b6c9']);
+      strokes(c, 34, 34, 8, 14);
+    },
+    mWav: function (c) {
+      sea(c, ['#172a80', '#1f6fe0', '#35c3e8']);
+      for (var i = 0; i < 24; i++) strokesArc(c, (i % 5) * 52 + (Math.floor(i / 5) % 2) * 24 + 8, Math.floor(i / 5) * 26 + 18);
+    },
+    mTemp: function (c) {
+      sea(c, ['#1746c8', '#14b8c4', '#8fd13f', '#ffc21a', '#e8431f']);
+    },
+    mWind: function (c) {
+      sea(c, ['#2b4a78', '#108a84', '#4cc46a']);
+      strokes(c, 40, 24, -12, 2);
+    },
+    mPlk: function (c) {
+      sea(c, ['#2a0f5e', '#43208c']);
+      bands(c, ['#3d3f9e', '#1f7f9c', '#22b594', '#d7de4a']);
+    }
   };
+  function strokesArc(c, x, y) {
+    c.strokeStyle = 'rgba(255,255,255,.85)';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.arc(x, y, 11, Math.PI * 1.2, Math.PI * 1.8);
+    c.stroke();
+  }
+
+  var TRUE_IMG = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/8/99/130';
 
   function apply() {
-    Object.keys(ICONS).forEach(function (id) {
+    Object.keys(DRAW).concat('mTrue').forEach(function (id) {
       var box = document.querySelector('#lpan [data-b="' + id + '"] .lt');
-      if (!box || box.querySelector('svg.ms')) return;
-      box.style.setProperty('background', 'linear-gradient(135deg,' + ICONS[id][0] + ')', 'important');
-      box.innerHTML = '<svg class="ms" viewBox="0 0 100 80" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">' + ICONS[id][1] + '</g></svg>';
+      if (!box || box.getAttribute('data-thumb')) return;
+      var url = TRUE_IMG;
+      if (DRAW[id]) {
+        var cv = document.createElement('canvas');
+        cv.width = 240;
+        cv.height = 180;
+        var c = cv.getContext('2d');
+        DRAW[id](c);
+        land(c);
+        url = cv.toDataURL();
+      }
+      box.setAttribute('data-thumb', '1');
+      box.innerHTML = '';
+      box.style.setProperty('background', 'url("' + url + '") center/cover', 'important');
     });
   }
   apply();
