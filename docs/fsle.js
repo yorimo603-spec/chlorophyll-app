@@ -122,7 +122,7 @@
       this._W = W;
       // حساب اللون لكل نقطة من الشاشة (حدة ثابتة في كل تكبير)
       var w = Math.round(W / 1.5), h = Math.round(H / 1.5);
-      var off = this._off || (this._off = D.createElement('canvas'));
+      var off = this._buf || (this._buf = D.createElement('canvas'));
       off.width = w; off.height = h;
       var ox = off.getContext('2d'), im = ox.createImageData(w, h), px = im.data;
       var nx = data.nx, ny = data.ny;
