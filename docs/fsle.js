@@ -1,4 +1,4 @@
-/* fsle.js (v1) — طبقة الجبهات والدوامات البحرية (FSLE) أمام الساحل الجزائري */
+/* fsle.js (v2) — طبقة الجبهات والدوامات البحرية (FSLE) أمام الساحل الجزائري */
 (function () {
   'use strict';
   var D = document;
@@ -23,7 +23,7 @@
   css.textContent =
     '#fpan{position:fixed;left:0;right:0;bottom:0;z-index:1001;display:none;direction:ltr;color:#fff;font-size:13px;' +
     'padding:8px 12px calc(10px + env(safe-area-inset-bottom,0px));background:rgba(10,20,35,.9);text-align:center}' +
-    '#fpan .bar{height:14px;border-radius:7px;margin:6px 0;background:linear-gradient(to right,#14286e,#195aaa,#00bec8,#fad73c,#ff5028)}' +
+    '#fpan .fsbar{display:block!important;opacity:1!important;filter:none!important;height:14px!important;border-radius:7px;margin:6px 0;background:linear-gradient(to right,#14286e,#195aaa,#00bec8,#fad73c,#ff5028)!important}' +
     '#fpan .ends{display:flex;justify-content:space-between}' +
     'body.fs-open #lbtn{bottom:calc(96px + env(safe-area-inset-bottom,0px))!important}' +
     'body.fs-open .leaflet-bottom{bottom:calc(86px + env(safe-area-inset-bottom,0px))}';
@@ -94,7 +94,7 @@
       g = nxt;
     }
     var yTop = yOf(maxLat), yBot = yOf(minLat);
-    var W = nx, H = Math.round(W * (yTop - yBot) / ((maxLon - minLon) * Math.PI / 180));
+    var S = 3, W = (nx - 1) * S + 1, H = Math.round(W * (yTop - yBot) / ((maxLon - minLon) * Math.PI / 180));
     var cv = D.createElement('canvas');
     cv.width = W; cv.height = H;
     var cx = cv.getContext('2d'), im = cx.createImageData(W, H), px = im.data;
@@ -103,7 +103,8 @@
       var fy = (lat - minLat) / d.d;
       var y0 = Math.max(0, Math.min(ny - 2, Math.floor(fy))), t = fy - y0;
       for (var x = 0; x < W; x++) {
-        var v = g[y0 * nx + x] * (1 - t) + g[(y0 + 1) * nx + x] * t;
+        var x0 = Math.min(nx - 2, Math.floor(x / S)), u = x / S - x0, k0 = y0 * nx + x0;
+        var v = (g[k0] * (1 - u) + g[k0 + 1] * u) * (1 - t) + (g[k0 + nx] * (1 - u) + g[k0 + nx + 1] * u) * t;
         if (v !== v) continue;
         var col = color(Math.min(1, v / hi)), p = (y * W + x) * 4;
         px[p] = col[0]; px[p + 1] = col[1]; px[p + 2] = col[2]; px[p + 3] = col[3];
@@ -171,7 +172,7 @@
     if (!layer) layer = new FsleLayer();
     if (!map.hasLayer(layer)) layer.addTo(map);
     panel.innerHTML = '<div dir="rtl">الجبهات البحرية (FSLE) · نموذج حاسوبي · ' + data.date + '</div>' +
-      '<div class="bar"></div><div class="ends"><span>0 هادئ</span><span>جبهة قوية ' + hi.toFixed(2) + ' /يوم</span></div>';
+      '<div class="fsbar"></div><div class="ends"><span>0 هادئ</span><span>جبهة قوية ' + hi.toFixed(2) + ' /يوم</span></div>';
   }
 
   function setOn(v) {
