@@ -1,19 +1,45 @@
-/* fsle.js (v3) — طبقة الجبهات والدوامات البحرية (FSLE) أمام الساحل الجزائري */
+/* fsle.js (v4) — طبقة الجبهات والدوامات البحرية (FSLE) أمام الساحل الجزائري */
 (function () {
   'use strict';
   var D = document;
   var OTHERS = ['mChl', 'mCur', 'mWav', 'mTemp', 'mWind'];
-  var data = null, lines = null, hi = 1, on = false, layer = null, grace = 0;
-  var COLORS = ['#7fe7ff', '#ffe14d', '#ff5a36']; // ضعيفة، متوسطة، قوية
-  
+  var data = null, vals = null, on = false, layer = null, grace = 0, gain = 1;
+  // ألوان قريبة من TimeZero: أزرق ثم أخضر ثم أصفر
+  var STOPS = [[0, 58, 92, 170], [0.18, 40, 70, 150], [0.38, 50, 112, 180], [0.55, 45, 150, 150],
+               [0.72, 110, 185, 70], [0.88, 235, 225, 50], [1, 255, 250, 130]];
+  var LUT = [];
+  for (var n = 0; n < 256; n++) {
+    var t = n / 255, i = 1;
+    while (i < STOPS.length - 1 && t > STOPS[i][0]) i++;
+    var a = STOPS[i - 1], b = STOPS[i], k = Math.max(0, Math.min(1, (t - a[0]) / (b[0] - a[0])));
+    LUT.push([a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k]);
+  }
+
+  function decode(d) {
+    var s = atob(d.b), v = new Uint8Array(s.length), nx = d.nx, ny = d.ny, i;
+    for (i = 0; i < s.length; i++) v[i] = s.charCodeAt(i);
+    // تمديد نحو الساحل، ثم يُقصّ بقناع اليابسة
+    for (var pass = 0; pass < 6; pass++) {
+      var o = new Uint8Array(v);
+      for (i = 0; i < v.length; i++) {
+        if (v[i] !== 255) continue;
+        var near = [i % nx ? o[i - 1] : 255, i % nx < nx - 1 ? o[i + 1] : 255,
+                    i >= nx ? o[i - nx] : 255, i < nx * (ny - 1) ? o[i + nx] : 255];
+        for (var k = 0; k < 4; k++) if (near[k] !== 255) { v[i] = near[k]; break; }
+      }
+    }
+    return v;
+  }
+
   var css = D.createElement('style');
   css.textContent =
     '#fpan{position:fixed;left:0;right:0;bottom:0;z-index:1001;display:none;direction:ltr;color:#fff;font-size:13px;' +
-    'padding:8px 12px calc(10px + env(safe-area-inset-bottom,0px));background:rgba(10,20,35,.9);text-align:center}' +
-    '#fpan .fsbar{display:block!important;opacity:1!important;filter:none!important;height:14px!important;border-radius:7px;margin:6px 0;background:linear-gradient(to right,#7fe7ff,#ffe14d,#ff5a36)!important}' +
-    '#fpan .ends{display:flex;justify-content:space-between}' +
-    'body.fs-open #lbtn{bottom:calc(96px + env(safe-area-inset-bottom,0px))!important}' +
-    'body.fs-open .leaflet-bottom{bottom:calc(86px + env(safe-area-inset-bottom,0px))}';
+    'padding:8px 12px calc(10px + env(safe-area-inset-bottom,0px));background:rgba(10,20,35,.92);text-align:center}' +
+    '#fpan canvas{display:block;width:100%;height:14px;border-radius:7px;margin:6px 0}' +
+    '#fpan .row{display:flex;align-items:center;gap:8px;direction:rtl}' +
+    '#fpan input{flex:1;direction:ltr}' +
+    'body.fs-open #lbtn{bottom:calc(122px + env(safe-area-inset-bottom,0px))!important}' +
+    'body.fs-open .leaflet-bottom{bottom:calc(112px + env(safe-area-inset-bottom,0px))}';
   D.head.appendChild(css);
 
   var panel = D.createElement('div');
@@ -47,78 +73,6 @@
     });
     var p = D.getElementById('mPlk'), pt = D.querySelector('.lc[data-b="mPlk"]');
     if (p && pt && p.className === 'on') pt.click();
-  }
-
-  // استخراج خطوط القمم (مراكز الجبهات) من الشبكة
-  function ridges(d) {
-    var nx = d.nx, ny = d.ny, g = new Float32Array(nx * ny), a = [], i, r, c, pass;
-    var sea = new Uint8Array(nx * ny);
-    for (i = 0; i < g.length; i++) {
-      sea[i] = d.v[i] === null ? 0 : 1;
-      g[i] = sea[i] ? d.v[i] : 0;
-      if (sea[i] && d.v[i] > 0) a.push(d.v[i]);
-    }
-    a.sort(function (p, q) { return p - q; });
-    if (!a.length) return [];
-    var min = a[Math.floor(a.length * 0.80)];
-    hi = Math.max(min * 1.5, a[Math.floor(a.length * 0.99)]);
-    for (pass = 0; pass < 3; pass++) { // تنعيم خفيف
-      var n = new Float32Array(g);
-      for (r = 1; r < ny - 1; r++) for (c = 1; c < nx - 1; c++) {
-        i = r * nx + c;
-        n[i] = (4 * g[i] + 2 * (g[i - 1] + g[i + 1] + g[i - nx] + g[i + nx]) +
-          g[i - nx - 1] + g[i - nx + 1] + g[i + nx - 1] + g[i + nx + 1]) / 16;
-      }
-      g = n;
-    }
-    var pt = new Array(nx * ny);
-    for (r = 1; r < ny - 1; r++) for (c = 1; c < nx - 1; c++) {
-      i = r * nx + c;
-      var v = g[i];
-      if (v < min || !sea[i]) continue;
-      var gx = (g[i + 1] - g[i - 1]) / 2, gy = (g[i + nx] - g[i - nx]) / 2;
-      var xx = g[i + 1] - 2 * v + g[i - 1], yy = g[i + nx] - 2 * v + g[i - nx];
-      var xy = (g[i + nx + 1] - g[i + nx - 1] - g[i - nx + 1] + g[i - nx - 1]) / 4;
-      var l = (xx + yy) / 2 - Math.sqrt((xx - yy) * (xx - yy) / 4 + xy * xy);
-      if (l >= 0) continue;
-      var ux = xy, uy = l - xx;
-      if (Math.abs(ux) + Math.abs(uy) < 1e-9) { ux = xx < yy ? 1 : 0; uy = 1 - ux; }
-      var len = Math.sqrt(ux * ux + uy * uy); ux /= len; uy /= len;
-      var t = -(gx * ux + gy * uy) / l;
-      if (Math.abs(t * ux) > 0.6 || Math.abs(t * uy) > 0.6) continue;
-      pt[i] = { x: c + t * ux, y: r + t * uy, tx: -uy, ty: ux, v: v };
-    }
-    var segs = [], near = [1, nx - 1, nx, nx + 1, 2, nx - 2, nx + 2, 2 * nx - 1, 2 * nx, 2 * nx + 1];
-    var deg = new Uint8Array(nx * ny), link = [];
-    for (i = 0; i < pt.length; i++) {
-      var p = pt[i];
-      if (!p) continue;
-      for (var k = 0; k < near.length; k++) {
-        var q = pt[i + near[k]];
-        if (!q) continue;
-        var dx = q.x - p.x, dy = q.y - p.y, m = Math.sqrt(dx * dx + dy * dy);
-        if (m > 2.3 || m < 0.05) continue;
-        var cp = Math.abs(dx * p.tx + dy * p.ty) / m, cq = Math.abs(dx * q.tx + dy * q.ty) / m;
-        if (cp > 0.8 && cq > 0.8) link.push([m, i, i + near[k]]);
-      }
-    }
-    link.sort(function (u, w) { return u[0] - w[0]; });
-    var par = new Int32Array(nx * ny);
-    for (i = 0; i < par.length; i++) par[i] = i;
-    function root(j) { while (par[j] !== j) { par[j] = par[par[j]]; j = par[j]; } return j; }
-    link.forEach(function (e) {
-      var A = e[1], B = e[2];
-      if (deg[A] > 1 || deg[B] > 1 || root(A) === root(B)) return;
-      deg[A]++; deg[B]++; par[root(A)] = root(B);
-      segs.push([pt[A], pt[B], A]);
-    });
-    var size = {};
-    segs.forEach(function (e) { var k = root(e[2]); size[k] = (size[k] || 0) + 1; });
-    // حذف الخطوط القصيرة جداً
-    return segs.filter(function (e) { return size[root(e[2])] >= 6; }).map(function (e) {
-      var s = ((e[0].v + e[1].v) / 2 - min) / (hi - min);
-      return [e[0].x, e[0].y, e[1].x, e[1].y, s > 0.6 ? 2 : (s > 0.25 ? 1 : 0)];
-    });
   }
 
   var FsleLayer = L.Layer.extend({
@@ -156,7 +110,7 @@
     },
     _draw: function () {
       var m = this._map;
-      if (!m || !lines) return;
+      if (!m || !vals) return;
       var sz = m.getSize(), W = sz.x, H = sz.y;
       if (!(W > 0 && H > 0)) return;
       var dpr = Math.min(window.devicePixelRatio || 1, 2), c = this._c, x = c.getContext('2d');
@@ -166,23 +120,32 @@
       this._tl = m.containerPointToLatLng(L.point(0, 0));
       this._br = m.containerPointToLatLng(L.point(W, H));
       this._W = W;
+      // حساب اللون لكل نقطة من الشاشة (حدة ثابتة في كل تكبير)
+      var w = Math.round(W / 1.5), h = Math.round(H / 1.5);
+      var off = this._off || (this._off = D.createElement('canvas'));
+      off.width = w; off.height = h;
+      var ox = off.getContext('2d'), im = ox.createImageData(w, h), px = im.data;
+      var nx = data.nx, ny = data.ny;
+      var lonL = this._tl.lng, lonR = this._br.lng;
+      for (var y = 0; y < h; y++) {
+        var lat = m.containerPointToLatLng([0, (y + 0.5) / h * H]).lat;
+        var fy = (lat - data.lat0) / data.d;
+        if (fy < 0 || fy > ny - 1) continue;
+        var y0 = Math.min(ny - 2, Math.floor(fy)), ty = fy - y0;
+        for (var i = 0; i < w; i++) {
+          var fx = (lonL + (i + 0.5) / w * (lonR - lonL) - data.lon0) / data.d;
+          if (fx < 0 || fx > nx - 1) continue;
+          var x0 = Math.min(nx - 2, Math.floor(fx)), tx = fx - x0, k = y0 * nx + x0;
+          var a = vals[k], b = vals[k + 1], e = vals[k + nx], f = vals[k + nx + 1];
+          if (a === 255 || b === 255 || e === 255 || f === 255) continue;
+          var v = ((a * (1 - tx) + b * tx) * (1 - ty) + (e * (1 - tx) + f * tx) * ty) * gain;
+          var col = LUT[v > 255 ? 255 : v | 0], p = (y * w + i) * 4;
+          px[p] = col[0]; px[p + 1] = col[1]; px[p + 2] = col[2]; px[p + 3] = 225;
+        }
+      }
+      ox.putImageData(im, 0, 0);
       x.setTransform(dpr, 0, 0, dpr, 0, 0);
-      x.lineCap = 'round';
-      var width = Math.max(1.4, Math.min(3.5, (m.getZoom() - 5) * 0.7));
-      function P(gx, gy) {
-        return m.latLngToContainerPoint([data.lat0 + gy * data.d, data.lon0 + gx * data.d]);
-      }
-      var scr = lines.map(function (s) { return [P(s[0], s[1]), P(s[2], s[3]), s[4]]; });
-      function stroke(level, color, w) {
-        x.beginPath();
-        scr.forEach(function (s) {
-          if (level !== null && s[2] !== level) return;
-          x.moveTo(s[0].x, s[0].y); x.lineTo(s[1].x, s[1].y);
-        });
-        x.strokeStyle = color; x.lineWidth = w; x.stroke();
-      }
-      stroke(null, 'rgba(0,15,40,.55)', width + 3); // ظل داكن للوضوح
-      for (var k = 0; k < 3; k++) stroke(k, COLORS[k], width * (0.8 + k * 0.3));
+      x.drawImage(off, 0, 0, W, H);
       if (window.LAND && LAND.ready()) {
         LAND.clip(x, m, W, H);
         c.style.visibility = 'visible';
@@ -197,11 +160,16 @@
 
   function show() {
     if (!on || !data) return;
-    if (!lines) lines = ridges(data);
+    if (!data.b) { panel.innerHTML = 'بيانات قديمة: شغّل FSLE update من Actions'; return; }
+    if (!vals) vals = decode(data);
     if (!layer) layer = new FsleLayer();
     if (!map.hasLayer(layer)) layer.addTo(map);
     panel.innerHTML = '<div dir="rtl">الجبهات البحرية (FSLE) · نموذج حاسوبي · ' + data.date + '</div>' +
-      '<div class="fsbar"></div><div class="ends"><span>ضعيفة</span><span>متوسطة</span><span>قوية</span></div>';
+      '<canvas width="256" height="1"></canvas>' +
+      '<div class="row"><span>الشدة</span><input type="range" min="0.6" max="2.5" step="0.1" value="' + gain + '"></div>';
+    var g = panel.querySelector('canvas').getContext('2d');
+    LUT.forEach(function (c, i) { g.fillStyle = 'rgb(' + c.map(Math.round).join(',') + ')'; g.fillRect(i, 0, 1, 1); });
+    panel.querySelector('input').onchange = function () { gain = +this.value; layer._draw(); };
   }
 
   function setOn(v) {
