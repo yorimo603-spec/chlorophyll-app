@@ -1,29 +1,16 @@
-/* fsle.js (v2) — طبقة الجبهات والدوامات البحرية (FSLE) أمام الساحل الجزائري */
+/* fsle.js (v3) — طبقة الجبهات والدوامات البحرية (FSLE) أمام الساحل الجزائري */
 (function () {
   'use strict';
   var D = document;
   var OTHERS = ['mChl', 'mCur', 'mWav', 'mTemp', 'mWind'];
-  var data = null, img = null, hi = 0.5, on = false, layer = null, grace = 0;
-  // القيمة (0..1) ثم اللون والشفافية
-  var STOPS = [[0, 20, 40, 110, 40], [0.25, 25, 90, 170, 110], [0.5, 0, 190, 200, 180],
-               [0.75, 250, 215, 60, 230], [1, 255, 80, 40, 245]];
-
-  function color(t) {
-    for (var i = 1; i < STOPS.length; i++) {
-      if (t <= STOPS[i][0]) {
-        var a = STOPS[i - 1], b = STOPS[i], k = (t - a[0]) / (b[0] - a[0]);
-        return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k,
-                a[3] + (b[3] - a[3]) * k, a[4] + (b[4] - a[4]) * k];
-      }
-    }
-    return [255, 80, 40, 245];
-  }
-
+  var data = null, lines = null, hi = 1, on = false, layer = null, grace = 0;
+  var COLORS = ['#7fe7ff', '#ffe14d', '#ff5a36']; // ضعيفة، متوسطة، قوية
+  
   var css = D.createElement('style');
   css.textContent =
     '#fpan{position:fixed;left:0;right:0;bottom:0;z-index:1001;display:none;direction:ltr;color:#fff;font-size:13px;' +
     'padding:8px 12px calc(10px + env(safe-area-inset-bottom,0px));background:rgba(10,20,35,.9);text-align:center}' +
-    '#fpan .fsbar{display:block!important;opacity:1!important;filter:none!important;height:14px!important;border-radius:7px;margin:6px 0;background:linear-gradient(to right,#14286e,#195aaa,#00bec8,#fad73c,#ff5028)!important}' +
+    '#fpan .fsbar{display:block!important;opacity:1!important;filter:none!important;height:14px!important;border-radius:7px;margin:6px 0;background:linear-gradient(to right,#7fe7ff,#ffe14d,#ff5a36)!important}' +
     '#fpan .ends{display:flex;justify-content:space-between}' +
     'body.fs-open #lbtn{bottom:calc(96px + env(safe-area-inset-bottom,0px))!important}' +
     'body.fs-open .leaflet-bottom{bottom:calc(86px + env(safe-area-inset-bottom,0px))}';
@@ -62,56 +49,76 @@
     if (p && pt && p.className === 'on') pt.click();
   }
 
-  function yOf(lat) { return Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)); }
-  function latOf(y) { return (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI; }
-
-  function render(d) {
-    var nx = d.nx, ny = d.ny;
-    var minLat = d.lat0, maxLat = d.lat0 + (ny - 1) * d.d;
-    var minLon = d.lon0, maxLon = d.lon0 + (nx - 1) * d.d;
-    var g = new Float32Array(nx * ny), a = [], i;
+  // استخراج خطوط القمم (مراكز الجبهات) من الشبكة
+  function ridges(d) {
+    var nx = d.nx, ny = d.ny, g = new Float32Array(nx * ny), a = [], i, r, c, pass;
+    var sea = new Uint8Array(nx * ny);
     for (i = 0; i < g.length; i++) {
-      g[i] = d.v[i] === null ? NaN : d.v[i];
-      if (d.v[i] !== null) a.push(d.v[i]);
+      sea[i] = d.v[i] === null ? 0 : 1;
+      g[i] = sea[i] ? d.v[i] : 0;
+      if (sea[i] && d.v[i] > 0) a.push(d.v[i]);
     }
     a.sort(function (p, q) { return p - q; });
-    if (a.length) hi = Math.max(0.3, a[Math.floor(a.length * 0.98)]);
-    // تمديد نحو الساحل، ثم يُقصّ بقناع اليابسة
-    for (var pass = 0; pass < 3; pass++) {
-      var nxt = new Float32Array(g);
-      for (var r = 0; r < ny; r++) {
-        for (var c = 0; c < nx; c++) {
-          var k = r * nx + c;
-          if (g[k] === g[k]) continue;
-          var s = 0, n = 0;
-          [c > 0 ? g[k - 1] : NaN, c < nx - 1 ? g[k + 1] : NaN,
-           r > 0 ? g[k - nx] : NaN, r < ny - 1 ? g[k + nx] : NaN].forEach(function (q) {
-            if (q === q) { s += q; n++; }
-          });
-          if (n) nxt[k] = s / n;
-        }
+    if (!a.length) return [];
+    var min = a[Math.floor(a.length * 0.80)];
+    hi = Math.max(min * 1.5, a[Math.floor(a.length * 0.99)]);
+    for (pass = 0; pass < 3; pass++) { // تنعيم خفيف
+      var n = new Float32Array(g);
+      for (r = 1; r < ny - 1; r++) for (c = 1; c < nx - 1; c++) {
+        i = r * nx + c;
+        n[i] = (4 * g[i] + 2 * (g[i - 1] + g[i + 1] + g[i - nx] + g[i + nx]) +
+          g[i - nx - 1] + g[i - nx + 1] + g[i + nx - 1] + g[i + nx + 1]) / 16;
       }
-      g = nxt;
+      g = n;
     }
-    var yTop = yOf(maxLat), yBot = yOf(minLat);
-    var S = 3, W = (nx - 1) * S + 1, H = Math.round(W * (yTop - yBot) / ((maxLon - minLon) * Math.PI / 180));
-    var cv = D.createElement('canvas');
-    cv.width = W; cv.height = H;
-    var cx = cv.getContext('2d'), im = cx.createImageData(W, H), px = im.data;
-    for (var y = 0; y < H; y++) {
-      var lat = latOf(yTop - (y + 0.5) / H * (yTop - yBot));
-      var fy = (lat - minLat) / d.d;
-      var y0 = Math.max(0, Math.min(ny - 2, Math.floor(fy))), t = fy - y0;
-      for (var x = 0; x < W; x++) {
-        var x0 = Math.min(nx - 2, Math.floor(x / S)), u = x / S - x0, k0 = y0 * nx + x0;
-        var v = (g[k0] * (1 - u) + g[k0 + 1] * u) * (1 - t) + (g[k0 + nx] * (1 - u) + g[k0 + nx + 1] * u) * t;
-        if (v !== v) continue;
-        var col = color(Math.min(1, v / hi)), p = (y * W + x) * 4;
-        px[p] = col[0]; px[p + 1] = col[1]; px[p + 2] = col[2]; px[p + 3] = col[3];
+    var pt = new Array(nx * ny);
+    for (r = 1; r < ny - 1; r++) for (c = 1; c < nx - 1; c++) {
+      i = r * nx + c;
+      var v = g[i];
+      if (v < min || !sea[i]) continue;
+      var gx = (g[i + 1] - g[i - 1]) / 2, gy = (g[i + nx] - g[i - nx]) / 2;
+      var xx = g[i + 1] - 2 * v + g[i - 1], yy = g[i + nx] - 2 * v + g[i - nx];
+      var xy = (g[i + nx + 1] - g[i + nx - 1] - g[i - nx + 1] + g[i - nx - 1]) / 4;
+      var l = (xx + yy) / 2 - Math.sqrt((xx - yy) * (xx - yy) / 4 + xy * xy);
+      if (l >= 0) continue;
+      var ux = xy, uy = l - xx;
+      if (Math.abs(ux) + Math.abs(uy) < 1e-9) { ux = xx < yy ? 1 : 0; uy = 1 - ux; }
+      var len = Math.sqrt(ux * ux + uy * uy); ux /= len; uy /= len;
+      var t = -(gx * ux + gy * uy) / l;
+      if (Math.abs(t * ux) > 0.6 || Math.abs(t * uy) > 0.6) continue;
+      pt[i] = { x: c + t * ux, y: r + t * uy, tx: -uy, ty: ux, v: v };
+    }
+    var segs = [], near = [1, nx - 1, nx, nx + 1, 2, nx - 2, nx + 2, 2 * nx - 1, 2 * nx, 2 * nx + 1];
+    var deg = new Uint8Array(nx * ny), link = [];
+    for (i = 0; i < pt.length; i++) {
+      var p = pt[i];
+      if (!p) continue;
+      for (var k = 0; k < near.length; k++) {
+        var q = pt[i + near[k]];
+        if (!q) continue;
+        var dx = q.x - p.x, dy = q.y - p.y, m = Math.sqrt(dx * dx + dy * dy);
+        if (m > 2.3 || m < 0.05) continue;
+        var cp = Math.abs(dx * p.tx + dy * p.ty) / m, cq = Math.abs(dx * q.tx + dy * q.ty) / m;
+        if (cp > 0.8 && cq > 0.8) link.push([m, i, i + near[k]]);
       }
     }
-    cx.putImageData(im, 0, 0);
-    return { cv: cv, bounds: [[minLat, minLon], [maxLat, maxLon]] };
+    link.sort(function (u, w) { return u[0] - w[0]; });
+    var par = new Int32Array(nx * ny);
+    for (i = 0; i < par.length; i++) par[i] = i;
+    function root(j) { while (par[j] !== j) { par[j] = par[par[j]]; j = par[j]; } return j; }
+    link.forEach(function (e) {
+      var A = e[1], B = e[2];
+      if (deg[A] > 1 || deg[B] > 1 || root(A) === root(B)) return;
+      deg[A]++; deg[B]++; par[root(A)] = root(B);
+      segs.push([pt[A], pt[B], A]);
+    });
+    var size = {};
+    segs.forEach(function (e) { var k = root(e[2]); size[k] = (size[k] || 0) + 1; });
+    // حذف الخطوط القصيرة جداً
+    return segs.filter(function (e) { return size[root(e[2])] >= 6; }).map(function (e) {
+      var s = ((e[0].v + e[1].v) / 2 - min) / (hi - min);
+      return [e[0].x, e[0].y, e[1].x, e[1].y, s > 0.6 ? 2 : (s > 0.25 ? 1 : 0)];
+    });
   }
 
   var FsleLayer = L.Layer.extend({
@@ -124,36 +131,58 @@
       }
       m.getPane('overlayPane').appendChild(this._c);
       m.on('moveend resize', this._draw, this);
-      m.on('zoomanim', this._anim, this);
+      m.on('zoom', this._onZoom, this);
+      m.on('zoomanim', this._onZoomAnim, this);
       this._draw();
     },
     onRemove: function (m) {
       m.off('moveend resize', this._draw, this);
-      m.off('zoomanim', this._anim, this);
+      m.off('zoom', this._onZoom, this);
+      m.off('zoomanim', this._onZoomAnim, this);
       if (this._c.parentNode) this._c.parentNode.removeChild(this._c);
     },
-    _anim: function (e) {
-      if (!this._tl) return;
+    _place: function (fn) {
+      if (!this._tl || !this._br || !this._W) return;
+      var nw = fn(this._tl), se = fn(this._br), sc = (se.x - nw.x) / this._W;
+      if (sc > 0) L.DomUtil.setTransform(this._c, nw, sc);
+    },
+    _onZoom: function () {
       var m = this._map;
-      L.DomUtil.setTransform(this._c, m._latLngToNewLayerPoint(this._tl, e.zoom, e.center),
-        m.getZoomScale(e.zoom, this._z));
+      this._place(function (ll) { return m.latLngToLayerPoint(ll); });
+    },
+    _onZoomAnim: function (e) {
+      var m = this._map;
+      this._place(function (ll) { return m._latLngToNewLayerPoint(ll, e.zoom, e.center); });
     },
     _draw: function () {
       var m = this._map;
-      if (!m || !img) return;
+      if (!m || !lines) return;
       var sz = m.getSize(), W = sz.x, H = sz.y;
       if (!(W > 0 && H > 0)) return;
       var dpr = Math.min(window.devicePixelRatio || 1, 2), c = this._c, x = c.getContext('2d');
       c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
       c.style.width = W + 'px'; c.style.height = H + 'px';
       L.DomUtil.setPosition(c, m.containerPointToLayerPoint([0, 0]));
-      this._tl = m.containerPointToLatLng([0, 0]);
-      this._z = m.getZoom();
+      this._tl = m.containerPointToLatLng(L.point(0, 0));
+      this._br = m.containerPointToLatLng(L.point(W, H));
+      this._W = W;
       x.setTransform(dpr, 0, 0, dpr, 0, 0);
-      var b = img.bounds;
-      var nw = m.latLngToContainerPoint([b[1][0], b[0][1]]);
-      var se = m.latLngToContainerPoint([b[0][0], b[1][1]]);
-      x.drawImage(img.cv, nw.x, nw.y, se.x - nw.x, se.y - nw.y);
+      x.lineCap = 'round';
+      var width = Math.max(1.4, Math.min(3.5, (m.getZoom() - 5) * 0.7));
+      function P(gx, gy) {
+        return m.latLngToContainerPoint([data.lat0 + gy * data.d, data.lon0 + gx * data.d]);
+      }
+      var scr = lines.map(function (s) { return [P(s[0], s[1]), P(s[2], s[3]), s[4]]; });
+      function stroke(level, color, w) {
+        x.beginPath();
+        scr.forEach(function (s) {
+          if (level !== null && s[2] !== level) return;
+          x.moveTo(s[0].x, s[0].y); x.lineTo(s[1].x, s[1].y);
+        });
+        x.strokeStyle = color; x.lineWidth = w; x.stroke();
+      }
+      stroke(null, 'rgba(0,15,40,.55)', width + 3); // ظل داكن للوضوح
+      for (var k = 0; k < 3; k++) stroke(k, COLORS[k], width * (0.8 + k * 0.3));
       if (window.LAND && LAND.ready()) {
         LAND.clip(x, m, W, H);
         c.style.visibility = 'visible';
@@ -168,11 +197,11 @@
 
   function show() {
     if (!on || !data) return;
-    if (!img) img = render(data);
+    if (!lines) lines = ridges(data);
     if (!layer) layer = new FsleLayer();
     if (!map.hasLayer(layer)) layer.addTo(map);
     panel.innerHTML = '<div dir="rtl">الجبهات البحرية (FSLE) · نموذج حاسوبي · ' + data.date + '</div>' +
-      '<div class="fsbar"></div><div class="ends"><span>0 هادئ</span><span>جبهة قوية ' + hi.toFixed(2) + ' /يوم</span></div>';
+      '<div class="fsbar"></div><div class="ends"><span>ضعيفة</span><span>متوسطة</span><span>قوية</span></div>';
   }
 
   function setOn(v) {
