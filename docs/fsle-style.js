@@ -91,4 +91,29 @@
     x.strokeStyle = 'rgba(0,0,0,0.85)';
     x.lineWidth = 1.3;
     for (var py = 17; py < H; py += 34) {
-      for (var px = 17; px
+      for (var px = 17; px < W; px += 34) {
+        var a = at(px, py);
+        if (a) arrow(px, py, a[0], a[1]);
+      }
+    }
+
+    if (window.LAND && LAND.ready()) {
+      mx.fillStyle = '#fff';
+      mx.fillRect(0, 0, W, H);
+      LAND.clip(mx, map, W, H);
+      x.globalCompositeOperation = 'destination-in';
+      x.drawImage(mask, 0, 0);
+      x.globalCompositeOperation = 'source-over';
+      stale = false;
+    }
+  }
+
+  setInterval(function () {
+    var b = document.getElementById('mFsl');
+    if (!b || b.className !== 'on') { cv.style.visibility = 'hidden'; return; }
+    if (!cur) { if (!loading) load(); return; }
+    if (moving) return;
+    cv.style.visibility = 'visible';
+    if (stale) draw();
+  }, 400);
+})();
