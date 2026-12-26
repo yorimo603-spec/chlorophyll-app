@@ -52,4 +52,45 @@ def regular_lat(f, lat, new):
 
 def fill(f, n=8):
     """Prolonge la vitesse de la mer sur la terre : evite une fausse bande cotiere."""
-    for _ in rang
+    for _ in range(n):
+        p = np.pad(f, ((0, 0), (1, 1), (1, 1)), constant_values=np.nan)
+        nb = (p[:, :-2, 1:-1], p[:, 2:, 1:-1], p[:, 1:-1, :-2], p[:, 1:-1, 2:])
+        total = sum(np.nan_to_num(a) for a in nb)
+        count = sum(np.isfinite(a) for a in nb)
+        f = np.where(~np.isfinite(f) & (count > 0), total / np.maximum(count, 1), f)
+    return f
+
+def main():
+    today = dt.datetime.utcnow().date()
+    files = list_files([today - dt.timedelta(days=n) for n in range(DAYS + 4)])
+    end = max(d for d in files if d <= today)
+    days = [end - dt.timedelta(days=n) for n in range(DAYS, -1, -1)]
+    us, vs = [], []
+    for day in days:
+        src = max(d for d in files if d <= day)   # jour manquant : prevision precedente
+        if (day - src).days > 2:
+            raise SystemExit(f"Trop de fichiers manquants avant {day}")
+        u, v, lat, lon = read_day(files[src], day, day == end)
+        expected = 1 if day == end else 24 // STEP_H
+        if len(u) != expected:
+            raise SystemExit(f"{day} : {len(u)} pas de temps au lieu de {expected}")
+        us.append(u)
+        vs.append(v)
+        print(day, "OK")
+    new_lat = np.arange(lat[0], lat[-1], 0.018)
+    u = fill(regular_lat(np.concatenate(us), lat, new_lat))
+    v = fill(regular_lat(np.concatenate(vs), lat, new_lat))
+    glon, glat, f = compute(u, v, lon, new_lat)
+    vmax = float(np.nanpercentile(f, 99.5)) or 1.0
+    q = np.round(np.clip(np.nan_to_num(f) / vmax, 0, 1) * 254).astype("uint8")
+    q[np.isnan(f)] = 255
+    out = {"date": end.isoformat(),
+           "lon0": float(glon[0]), "lat0": float(glat[0]), "d": D0,
+           "nx": len(glon), "ny": len(glat), "vmax": round(vmax, 3),
+           "b": base64.b64encode(q.tobytes()).decode()}
+    with open("docs/fsle_wmop.json", "w") as fp:
+        json.dump(out, fp, separators=(",", ":"))
+    print("OK", out["date"], out["nx"], out["ny"], "max", np.nanmax(f))
+
+if __name__ == "__main__":
+    main()
