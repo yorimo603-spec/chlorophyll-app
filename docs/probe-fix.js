@@ -1,6 +1,4 @@
-/* probe-fix.js (v2)
-   يشغّل center-probe.js مع قراءة تيار العمق المختار،
-   ويكتب "القاع أقل من ..." عندما يكون البحر أقل عمقا من الطبقة. */
+/* probe-fix.js (v4) : عمق الطبقة المختارة + عمق البحر في طبقة الجبهات */
 (function () {
   function deepCode() {
     var DEEP = {};
@@ -31,7 +29,7 @@
     }
     function showDeep(lat, lng, dep) {
       var d = deepDepth(), g = DEEP[d], fr = frac('fhd');
-      var sea = dep.match(/\d+/);   // عمق البحر في هذه النقطة
+      var sea = dep.match(/\d+/);
       if (sea && Number(sea[0]) < d) {
         show('القاع أقل من ' + d + ' م', null, dep);
         return;
@@ -63,6 +61,14 @@
   });
   src = src.replace("if (layer === 'cur' && CUR) {",
     "if (layer === 'cur' && CUR && deepDepth()) { showDeep(lat, lng, dep); } else if (layer === 'cur' && CUR) {");
+
+  /* طبقة الجبهات: تعرض الفقاعة عمق البحر */
+  src = src.replace("if (chlOn()) return 'chl';",
+    "if (chlOn()) return 'chl';\n    if (isOn('mFsl')) return 'fsl';");
+  src = src.replace("var c = m.getCenter(), lat = c.lat, lng = c.lng;",
+    "var c = m.getCenter(), lat = c.lat, lng = c.lng;\n" +
+    "    root.querySelector('.cx').style.visibility = layer === 'fsl' ? 'hidden' : '';\n" +
+    "    if (layer === 'fsl') { show(onLand(m) ? 'يابسة' : (depthFor(lat, lng) || '--'), null, ''); return; }");
 
   var el = document.createElement('script');
   el.text = src;
