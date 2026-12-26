@@ -47,3 +47,10 @@
   ].join('\n');
   document.head.appendChild(s);
 })();
+(function () {
+  var s = document.createElement('style');
+  s.textContent =
+    'body #cpbub { background: rgba(11,24,41,.55) !important; border: 1px solid rgba(255,255,255,.25) !important;' +
+    ' -webkit-backdrop-filter: blur(12px) saturate(1.6); backdrop-filter: blur(12px) saturate(1.6); }';
+  document.head.appendChild(s);
+})();
