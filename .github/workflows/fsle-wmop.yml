@@ -1,0 +1,24 @@
+name: FSLE WMOP
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 9 * * *"
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install xarray netCDF4 numpy
+      - run: python backend/fetch_fsle_wmop.py
+      - run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+          git add docs/fsle_wmop.json
+          git commit -m "FSLE WMOP" || exit 0
+          git pull --rebase
+          git push
