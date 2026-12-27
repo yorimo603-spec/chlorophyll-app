@@ -1,0 +1,28 @@
+name: WMOP Spatial Error Analysis
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install xarray netCDF4 numpy
+
+      - name: Run spatial analysis
+        run: python backend/wmop_spatial_error.py
+
+      - name: Upload spatial analysis results
+        uses: actions/upload-artifact@v4
+        with:
+          name: wmop-spatial-analysis
+          path: wmop_spatial_output/
+          if-no-files-found: error
