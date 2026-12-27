@@ -1,0 +1,36 @@
+
+name: WMOP FSLE Sensitivity Analysis
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install numpy xarray netCDF4
+
+      - name: Run FSLE sensitivity analysis
+        working-directory: backend
+        run: python wmop_fsle_sensitivity.py
+
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        with:
+          name: wmop-fsle-sensitivity
+          path: backend/wmop_fsle_sensitivity_output/
+          if-no-files-found: error
