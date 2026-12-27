@@ -1,0 +1,35 @@
+name: WMOP FSLE Fill Sensitivity
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install numpy xarray netCDF4
+
+      - name: Run fill sensitivity test
+        working-directory: backend
+        run: python wmop_fsle_fill_sensitivity.py
+
+      - name: Upload reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: wmop-fsle-fill-sensitivity
+          path: backend/wmop_fsle_fill_output/
+          if-no-files-found: error
