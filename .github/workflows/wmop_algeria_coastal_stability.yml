@@ -1,0 +1,34 @@
+
+name: WMOP Algeria Coastal Stability
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install numpy xarray netCDF4
+
+      - name: Run Algeria coastal stability analysis
+        run: python backend/wmop_algeria_coastal_stability.py
+
+      - name: Upload analysis results
+        uses: actions/upload-artifact@v4
+        with:
+          name: wmop-algeria-coastal-stability
+          path: wmop_algeria_stability_output/
+          if-no-files-found: error
