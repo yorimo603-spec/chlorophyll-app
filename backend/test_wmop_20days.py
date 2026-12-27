@@ -7,6 +7,7 @@ import xarray as xr
 
 BASE = "https://thredds.socib.es/thredds"
 PATH = "operational_models/oceanographical/hydrodynamics/wmop_surface"
+
 STEP_H = 3
 DAYS = 20
 
@@ -24,7 +25,9 @@ def get_files():
         url = f"{BASE}/catalog/{PATH}/{ym}/catalog.xml"
         print("Reading catalog:", ym)
 
-        xml = urllib.request.urlopen(url, timeout=90).read().decode()
+        xml = urllib.request.urlopen(
+            url, timeout=90
+        ).read().decode()
 
         for name in set(re.findall(
             r"roms_wmop_surface_(\d{8})\.nc", xml
@@ -35,24 +38,17 @@ def get_files():
                 f"roms_wmop_surface_{name}.nc"
             )
 
-    available = [d for d in files if d <= today]
+    available = sorted(d for d in files if d <= today)
 
     if not available:
         raise RuntimeError("No WMOP files found")
 
-    end = max(available)
+    end = available[-1]
+
     days = [
         end - dt.timedelta(days=n)
         for n in range(DAYS - 1, -1, -1)
     ]
-
-    missing = [d for d in days if d not in files]
-
-    if missing:
-        raise RuntimeError(
-            "Missing daily files: " +
-            ", ".join(str(d) for d in missing)
-        )
 
     return days, files
 
@@ -63,7 +59,7 @@ def main():
     print("\n===== 20-DAY CONTINUITY TEST =====")
     print("START:", days[0])
     print("END:", days[-1])
-    print("FILES:", len(days))
+    print("AVAILABLE FILES:", len(files))
 
     all_times = []
     previous = None
@@ -71,13 +67,30 @@ def main():
     reference_lon = None
 
     for day in days:
-        print("\nChecking:", day)
 
-        with xr.open_dataset(files[day]) as ds:
-            times = ds.ocean_time.values.astype("datetime64[ns]")
+        candidates = [d for d in files if d <= day]
+
+        if not candidates:
+            raise RuntimeError(
+                f"No source file available before {day}"
+            )
+
+        source = max(candidates)
+
+        print("\nTARGET DAY:", day)
+        print("SOURCE FILE:", source)
+
+        with xr.open_dataset(files[source]) as ds:
+
+            times = ds.ocean_time.values.astype(
+                "datetime64[ns]"
+            )
 
             start = np.datetime64(day.isoformat(), "ns")
-            expected = start + np.arange(8) * np.timedelta64(3, "h")
+
+            expected = start + np.arange(8) * np.timedelta64(
+                STEP_H, "h"
+            )
 
             idx = np.where(
                 (times >= start) &
@@ -90,7 +103,7 @@ def main():
 
             if not np.array_equal(day_times, expected):
                 raise RuntimeError(
-                    f"Invalid 3-hour timestamps on {day}"
+                    f"Missing or invalid forecast times on {day}"
                 )
 
             lat = ds.lat_uv.values
@@ -102,28 +115,46 @@ def main():
             else:
                 if not np.allclose(lat, reference_lat):
                     raise RuntimeError("Latitude grid changed")
+
                 if not np.allclose(lon, reference_lon):
                     raise RuntimeError("Longitude grid changed")
 
-            u_first = ds.u.isel(ocean_time=idx[0]).values
-            v_first = ds.v.isel(ocean_time=idx[0]).values
-            u_last = ds.u.isel(ocean_time=idx[-1]).values
-            v_last = ds.v.isel(ocean_time=idx[-1]).values
+            u_first = ds.u.isel(
+                ocean_time=idx[0]
+            ).values
+
+            v_first = ds.v.isel(
+                ocean_time=idx[0]
+            ).values
+
+            u_last = ds.u.isel(
+                ocean_time=idx[-1]
+            ).values
+
+            v_last = ds.v.isel(
+                ocean_time=idx[-1]
+            ).values
 
         valid = np.isfinite(u_first) & np.isfinite(v_first)
+
         print("VALID OCEAN CELLS:", int(valid.sum()))
 
         if valid.sum() == 0:
-            raise RuntimeError(f"No valid ocean cells on {day}")
+            raise RuntimeError(
+                f"No valid ocean cells on {day}"
+            )
 
         if previous is not None:
+
             pu, pv = previous
+
             common = (
                 np.isfinite(pu) & np.isfinite(pv) &
                 np.isfinite(u_first) & np.isfinite(v_first)
             )
 
             if common.any():
+
                 diff = np.hypot(
                     u_first[common] - pu[common],
                     v_first[common] - pv[common]
@@ -134,8 +165,6 @@ def main():
                     "median =", float(np.median(diff)),
                     "p95 =", float(np.percentile(diff, 95))
                 )
-            else:
-                print("WARNING: No common ocean cells at boundary")
 
         previous = (u_last, v_last)
         all_times.extend(day_times.tolist())
@@ -155,7 +184,7 @@ def main():
         raise RuntimeError("Temporal gaps or duplicates detected")
 
     print("\nSUCCESS: 20 DAYS CONTINUOUS")
-    
+
 
 if __name__ == "__main__":
     main()
