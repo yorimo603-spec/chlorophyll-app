@@ -89,6 +89,53 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
     def test_backward_linear_strain(self):
         self.check_analytical_result(direction=-1)
 
+    def test_solid_body_rotation_no_false_fsle(self):
+
+        omega = 1.0e-4
+        d0_m = 100.0
+        df_m = 150.0
+
+        lon = np.array([-0.02, 0.0, 0.02])
+        lat = np.array([-0.02, 0.0, 0.02])
+        times_s = np.array([0.0, 3600.0])
+
+        lon_grid, lat_grid = np.meshgrid(lon, lat)
+
+        lon_rad = np.radians(lon_grid)
+        lat_rad = np.radians(lat_grid)
+
+        # Solid-body rotation in a local tangent plane.
+        u2d = -omega * EARTH_RADIUS_M * lat_rad
+        v2d = omega * EARTH_RADIUS_M * lon_rad
+
+        u = np.stack([u2d, u2d], axis=0)
+        v = np.stack([v2d, v2d], axis=0)
+
+        result = compute_fsle(
+            lon,
+            lat,
+            times_s,
+            u,
+            v,
+            d0_m=d0_m,
+            df_m=df_m,
+            direction=1,
+            max_step_s=10.0,
+        )
+
+        # At the central point, pure rotation should not
+        # increase the separation from 100 m to 150 m.
+        self.assertEqual(result["valid_pairs"][1, 1], 2)
+        self.assertEqual(result["crossed_pairs"][1, 1], 0)
+
+        self.assertTrue(
+            np.isnan(result["fsle"][1, 1])
+        )
+
+        self.assertTrue(
+            np.isnan(result["tau_s"][1, 1])
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
