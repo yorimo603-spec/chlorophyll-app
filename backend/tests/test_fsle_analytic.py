@@ -137,5 +137,61 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
         )
 
 
+    def test_forward_linear_shear(self):
+        gamma = 1.0e-4
+        d0_m = 100.0
+        df_m = 400.0
+
+        lon = np.array([-0.02, 0.0, 0.02])
+        lat = np.array([-0.02, 0.0, 0.02])
+        times_s = np.array([0.0, 50000.0])
+
+        lon_grid, lat_grid = np.meshgrid(lon, lat)
+
+        # Linear shear: u = gamma * y, v = 0
+        y_m = EARTH_RADIUS_M * np.radians(lat_grid)
+        u2d = gamma * y_m
+        v2d = np.zeros_like(u2d)
+
+        u = np.stack([u2d, u2d], axis=0)
+        v = np.stack([v2d, v2d], axis=0)
+
+        result = compute_fsle(
+            lon,
+            lat,
+            times_s,
+            u,
+            v,
+            d0_m=d0_m,
+            df_m=df_m,
+            direction=1,
+            max_step_s=30.0,
+        )
+
+        # The northward pair separates according to:
+        # distance = D0 * sqrt(1 + (gamma * t)^2)
+        expected_tau = (
+            np.sqrt((df_m / d0_m) ** 2 - 1.0) / gamma
+        )
+        expected_fsle = np.log(df_m / d0_m) / expected_tau
+
+        center_tau = result["tau_s"][1, 1]
+        center_fsle = result["fsle"][1, 1]
+
+        self.assertEqual(result["valid_pairs"][1, 1], 2)
+        self.assertEqual(result["crossed_pairs"][1, 1], 1)
+
+        self.assertAlmostEqual(
+            center_tau,
+            expected_tau,
+            delta=30.0,
+        )
+
+        self.assertAlmostEqual(
+            center_fsle,
+            expected_fsle,
+            delta=expected_fsle * 0.005,
+        )
+
 if __name__ == "__main__":
     unittest.main()
