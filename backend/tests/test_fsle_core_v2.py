@@ -61,6 +61,51 @@ class TestFSLECoreV2(unittest.TestCase):
                 lon, lat, times, u, v, direction=0
             )
 
+    def test_linear_strain_matches_theoretical_fsle(self):
+        earth_radius = 6371000.0
+        strain_rate = 1.0e-4
+
+        lon = np.linspace(-0.1, 0.1, 9)
+        lat = np.linspace(-0.1, 0.1, 9)
+        times = np.array([0.0, 7200.0])
+
+        x = earth_radius * np.radians(lon)
+        y = earth_radius * np.radians(lat)
+
+        u2d = strain_rate * x[np.newaxis, :]
+        v2d = -strain_rate * y[:, np.newaxis]
+
+        shape = (2, len(lat), len(lon))
+
+        u = np.broadcast_to(u2d, shape).copy()
+        v = np.broadcast_to(v2d, shape).copy()
+
+        result = compute_fsle(
+            lon, lat, times, u, v,
+            d0_m=500.0,
+            df_m=1000.0,
+            direction=1,
+            max_step_s=30.0,
+        )
+
+        center = (len(lat) // 2, len(lon) // 2)
+
+        calculated = result["fsle"][center]
+
+        theoretical = strain_rate
+
+        self.assertTrue(np.isfinite(calculated))
+        self.assertAlmostEqual(
+            calculated,
+            theoretical,
+            delta=theoretical * 0.01,
+        )
+
+        self.assertGreater(
+            result["crossed_pairs"][center],
+            0
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
