@@ -27,6 +27,9 @@ jobs:
       - name: Run WMOP raw data audit
         run: python backend/wmop_v2_data_audit.py
 
+      - name: Run WMOP grid distance audit
+        run: python backend/wmop_v2_grid_distance_audit.py
+
       - name: Upload audit report
         if: always()
         uses: actions/upload-artifact@v4
