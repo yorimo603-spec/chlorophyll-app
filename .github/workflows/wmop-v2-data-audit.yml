@@ -1,0 +1,36 @@
+
+name: WMOP V2 Raw Data Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install audit dependencies
+        run: python -m pip install --upgrade pip numpy xarray netCDF4
+
+      - name: Run WMOP raw data audit
+        run: python backend/wmop_v2_data_audit.py
+
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wmop-v2-data-audit-report
+          path: backend/wmop_v2_data_audit_output/
+          if-no-files-found: warn
