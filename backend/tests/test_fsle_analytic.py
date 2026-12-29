@@ -251,5 +251,107 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
         self.assertTrue(
             np.isnan(result["tau_s"][10, 10])
         )
+        
+    def test_linear_deformation_with_rotation(self):
+        strain = 1.0e-4
+        rotation = 0.5e-4
+
+        d0_m = 100.0
+        df_m = 300.0
+
+        lon = np.linspace(-0.2, 0.2, 41)
+        lat = np.linspace(-0.2, 0.2, 41)
+        times_s = np.array([0.0, 30000.0])
+
+        lon_grid, lat_grid = np.meshgrid(lon, lat)
+
+        x_m = (
+            EARTH_RADIUS_M
+            * np.cos(np.radians(lat_grid))
+            * np.radians(lon_grid)
+        )
+        y_m = EARTH_RADIUS_M * np.radians(lat_grid)
+
+        # Linear deformation combined with solid rotation.
+        u2d = strain * x_m - rotation * y_m
+        v2d = rotation * x_m - strain * y_m
+
+        u = np.stack([u2d, u2d], axis=0)
+        v = np.stack([v2d, v2d], axis=0)
+
+        result = compute_fsle(
+            lon,
+            lat,
+            times_s,
+            u,
+            v,
+            d0_m=d0_m,
+            df_m=df_m,
+            direction=1,
+            max_step_s=5.0,
+        )
+
+        # Independent analytical reference using the
+        # matrix exponential of the linear velocity field.
+        matrix = np.array([
+            [strain, -rotation],
+            [rotation, -strain],
+        ])
+
+        eigenvalues, eigenvectors = np.linalg.eig(matrix)
+        inverse = np.linalg.inv(eigenvectors)
+
+        def separation_at_time(initial_vector, time_s):
+            exponential = np.diag(np.exp(eigenvalues * time_s))
+            evolved = eigenvectors @ exponential @ inverse
+            return float(np.linalg.norm(evolved @ initial_vector))
+
+        expected_times = []
+
+        for initial_vector in (
+            np.array([d0_m, 0.0]),
+            np.array([0.0, d0_m]),
+        ):
+            low = 0.0
+            high = 30000.0
+
+            self.assertGreaterEqual(
+                separation_at_time(initial_vector, high),
+                df_m,
+            )
+
+            for _ in range(60):
+                middle = (low + high) / 2.0
+
+                if separation_at_time(
+                    initial_vector, middle
+                ) >= df_m:
+                    high = middle
+                else:
+                    low = middle
+
+            expected_times.append((low + high) / 2.0)
+
+        expected_tau = min(expected_times)
+        expected_fsle = np.log(df_m / d0_m) / expected_tau
+
+        center_tau = result["tau_s"][20, 20]
+        center_fsle = result["fsle"][20, 20]
+
+        self.assertEqual(result["valid_pairs"][20, 20], 2)
+        self.assertEqual(result["crossed_pairs"][20, 20], 2)
+
+        self.assertAlmostEqual(
+            center_tau,
+            expected_tau,
+            delta=expected_tau * 0.01,
+        )
+
+        self.assertAlmostEqual(
+            center_fsle,
+            expected_fsle,
+            delta=expected_fsle * 0.01,
+        )
+
 if __name__ == "__main__":
     unittest.main()
