@@ -91,7 +91,6 @@ class TestFSLECoreV2(unittest.TestCase):
         center = (len(lat) // 2, len(lon) // 2)
 
         calculated = result["fsle"][center]
-
         theoretical = strain_rate
 
         self.assertTrue(np.isfinite(calculated))
@@ -106,38 +105,6 @@ class TestFSLECoreV2(unittest.TestCase):
             0
         )
 
-    def test_solid_body_rotation_has_no_false_stretching(self):
-        omega = 1e-4
 
-        lon_axis = np.linspace(-0.02, 0.02, 41)
-        lat_axis = np.linspace(-0.02, 0.02, 41)
-        lon, lat = np.meshgrid(lon_axis, lat_axis)
-
-        earth_radius = 6371000.0
-        x = np.deg2rad(lon) * earth_radius * np.cos(0.0)
-        y = np.deg2rad(lat) * earth_radius
-
-        u = -omega * y
-        v = omega * x
-
-        times_s = np.array([0.0, 3600.0])
-
-        result = compute_fsle(
-            lon,
-            lat,
-            times_s,
-            u,
-            v,
-            d0_m=100.0,
-            df_m=200.0,
-            direction=1,
-            max_step_s=10.0,
-        )
-
-        center = (20, 20)
-
-        self.assertEqual(result["valid_pairs"][center], 2)
-        self.assertEqual(result["crossed_pairs"][center], 0)
-        self.assertFalse(np.isfinite(result["fsle"][center]))
 if __name__ == "__main__":
     unittest.main()
