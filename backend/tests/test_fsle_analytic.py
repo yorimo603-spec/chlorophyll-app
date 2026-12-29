@@ -104,7 +104,6 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
         lon_rad = np.radians(lon_grid)
         lat_rad = np.radians(lat_grid)
 
-        # Solid-body rotation in a local tangent plane.
         u2d = -omega * EARTH_RADIUS_M * lat_rad
         v2d = omega * EARTH_RADIUS_M * lon_rad
 
@@ -123,8 +122,6 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
             max_step_s=10.0,
         )
 
-        # At the central point, pure rotation should not
-        # increase the separation from 100 m to 150 m.
         self.assertEqual(result["valid_pairs"][1, 1], 2)
         self.assertEqual(result["crossed_pairs"][1, 1], 0)
 
@@ -136,8 +133,8 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
             np.isnan(result["tau_s"][1, 1])
         )
 
-
     def test_forward_linear_shear(self):
+
         gamma = 1.0e-4
         d0_m = 100.0
         df_m = 400.0
@@ -148,7 +145,6 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
 
         lon_grid, lat_grid = np.meshgrid(lon, lat)
 
-        # Linear shear: u = gamma * y, v = 0
         y_m = EARTH_RADIUS_M * np.radians(lat_grid)
         u2d = gamma * y_m
         v2d = np.zeros_like(u2d)
@@ -168,8 +164,6 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
             max_step_s=30.0,
         )
 
-        # The northward pair separates according to:
-        # distance = D0 * sqrt(1 + (gamma * t)^2)
         expected_tau = (
             np.sqrt((df_m / d0_m) ** 2 - 1.0) / gamma
         )
@@ -192,7 +186,9 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
             expected_fsle,
             delta=expected_fsle * 0.005,
         )
+
     def test_axisymmetric_vortex_no_radial_separation_growth(self):
+
         omega0 = 1.0e-4
         core_radius_m = 50.0
 
@@ -216,12 +212,10 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
 
         radius_squared = x_m**2 + y_m**2
 
-        # Smooth axisymmetric vortex with variable angular velocity.
         omega = omega0 * np.exp(
             -radius_squared / core_radius_m**2
         )
 
-        # Tangential velocity only; no radial velocity.
         u2d = -omega * y_m
         v2d = omega * x_m
 
@@ -240,7 +234,6 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
             max_step_s=2.0,
         )
 
-        # At the vortex center, radial distance is conserved.
         self.assertEqual(result["valid_pairs"][10, 10], 2)
         self.assertEqual(result["crossed_pairs"][10, 10], 0)
 
@@ -251,16 +244,17 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
         self.assertTrue(
             np.isnan(result["tau_s"][10, 10])
         )
-        
+
     def test_linear_deformation_with_rotation(self):
+
         strain = 1.0e-4
         rotation = 0.5e-4
 
         d0_m = 100.0
         df_m = 300.0
 
-        lon = np.linspace(-0.2, 0.2, 41)
-        lat = np.linspace(-0.2, 0.2, 41)
+        lon = np.array([-0.02, 0.0, 0.02])
+        lat = np.array([-0.02, 0.0, 0.02])
         times_s = np.array([0.0, 30000.0])
 
         lon_grid, lat_grid = np.meshgrid(lon, lat)
@@ -272,7 +266,6 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
         )
         y_m = EARTH_RADIUS_M * np.radians(lat_grid)
 
-        # Linear deformation combined with solid rotation.
         u2d = strain * x_m - rotation * y_m
         v2d = rotation * x_m - strain * y_m
 
@@ -288,11 +281,9 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
             d0_m=d0_m,
             df_m=df_m,
             direction=1,
-            max_step_s=5.0,
+            max_step_s=30.0,
         )
 
-        # Independent analytical reference using the
-        # matrix exponential of the linear velocity field.
         matrix = np.array([
             [strain, -rotation],
             [rotation, -strain],
@@ -335,11 +326,11 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
         expected_tau = min(expected_times)
         expected_fsle = np.log(df_m / d0_m) / expected_tau
 
-        center_tau = result["tau_s"][20, 20]
-        center_fsle = result["fsle"][20, 20]
+        center_tau = result["tau_s"][1, 1]
+        center_fsle = result["fsle"][1, 1]
 
-        self.assertEqual(result["valid_pairs"][20, 20], 2)
-        self.assertEqual(result["crossed_pairs"][20, 20], 2)
+        self.assertEqual(result["valid_pairs"][1, 1], 2)
+        self.assertEqual(result["crossed_pairs"][1, 1], 2)
 
         self.assertAlmostEqual(
             center_tau,
@@ -352,6 +343,7 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
             expected_fsle,
             delta=expected_fsle * 0.01,
         )
+
 
 if __name__ == "__main__":
     unittest.main()
