@@ -192,6 +192,64 @@ class TestFSLEAnalyticalCases(unittest.TestCase):
             expected_fsle,
             delta=expected_fsle * 0.005,
         )
+    def test_axisymmetric_vortex_no_radial_separation_growth(self):
+        omega0 = 1.0e-4
+        core_radius_m = 50.0
 
+        d0_m = 5.0
+        df_m = 10.0
+
+        lon = np.linspace(-0.001, 0.001, 21)
+        lat = np.linspace(-0.001, 0.001, 21)
+
+        times_s = np.array([0.0, 600.0])
+
+        lon_grid, lat_grid = np.meshgrid(lon, lat)
+
+        x_m = (
+            EARTH_RADIUS_M
+            * np.cos(np.radians(lat_grid))
+            * np.radians(lon_grid)
+        )
+
+        y_m = EARTH_RADIUS_M * np.radians(lat_grid)
+
+        radius_squared = x_m**2 + y_m**2
+
+        # Smooth axisymmetric vortex with variable angular velocity.
+        omega = omega0 * np.exp(
+            -radius_squared / core_radius_m**2
+        )
+
+        # Tangential velocity only; no radial velocity.
+        u2d = -omega * y_m
+        v2d = omega * x_m
+
+        u = np.stack([u2d, u2d], axis=0)
+        v = np.stack([v2d, v2d], axis=0)
+
+        result = compute_fsle(
+            lon,
+            lat,
+            times_s,
+            u,
+            v,
+            d0_m=d0_m,
+            df_m=df_m,
+            direction=1,
+            max_step_s=2.0,
+        )
+
+        # At the vortex center, radial distance is conserved.
+        self.assertEqual(result["valid_pairs"][10, 10], 2)
+        self.assertEqual(result["crossed_pairs"][10, 10], 0)
+
+        self.assertTrue(
+            np.isnan(result["fsle"][10, 10])
+        )
+
+        self.assertTrue(
+            np.isnan(result["tau_s"][10, 10])
+        )
 if __name__ == "__main__":
     unittest.main()
