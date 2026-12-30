@@ -7,14 +7,6 @@ from backend.fsle_core_v2 import compute_fsle
 
 
 class TestFSLEObliqueStrain(unittest.TestCase):
-    """
-    Independent analytical test for a linear strain field
-    rotated by 45 degrees.
-
-    The test verifies the east/north initial-pair implementation
-    against the exact analytical crossing time for those directions.
-    It also quantifies the limitation versus the optimal direction.
-    """
 
     def test_rotated_strain_45_degrees(self):
         strain = 1.0e-4
@@ -25,17 +17,13 @@ class TestFSLEObliqueStrain(unittest.TestCase):
 
         lon = np.array([-0.02, 0.0, 0.02])
         lat = np.array([-0.02, 0.0, 0.02])
-        times = np.array([0.0, 22000.0])
+        times_s = np.array([0.0, 22000.0])
 
         earth_radius = 6371000.0
 
         lon_grid, lat_grid = np.meshgrid(lon, lat)
 
-        x_m = (
-            earth_radius
-            * np.cos(math.radians(0.0))
-            * np.radians(lon_grid)
-        )
+        x_m = earth_radius * np.radians(lon_grid)
         y_m = earth_radius * np.radians(lat_grid)
 
         cos2 = math.cos(2.0 * angle)
@@ -44,65 +32,56 @@ class TestFSLEObliqueStrain(unittest.TestCase):
         u2d = strain * (cos2 * x_m + sin2 * y_m)
         v2d = strain * (sin2 * x_m - cos2 * y_m)
 
-        u = np.stack([u2d, u2d], axis=0)
-        v = np.stack([v2d, v2d], axis=0)
+        u = np.stack([u2d, u2d])
+        v = np.stack([v2d, v2d])
 
         wet_mask = np.ones((3, 3), dtype=bool)
 
         def crossing_time(theta):
-            """
-            Exact distance-growth equation for a unit initial
-            separation in direction theta.
-            """
             c2 = math.cos(theta) ** 2
             s2 = math.sin(theta) ** 2
 
-            def distance_ratio(t):
+            def ratio(t):
                 return math.sqrt(
                     c2 * math.exp(2.0 * strain * t)
                     + s2 * math.exp(-2.0 * strain * t)
                 )
 
-            low = 0.0
-            high = 22000.0
+            low, high = 0.0, 22000.0
 
             for _ in range(100):
-                mid = 0.5 * (low + high)
+                mid = (low + high) / 2.0
 
-                if distance_ratio(mid) < df / d0:
+                if ratio(mid) < df / d0:
                     low = mid
                 else:
                     high = mid
 
-            return 0.5 * (low + high)
+            return (low + high) / 2.0
 
-        expected_east = crossing_time(0.0)
-        expected_north = crossing_time(math.pi / 2.0)
+        # East and north are both 45 degrees from
+        # the expanding eigenvector of this strain field.
+        expected_east = crossing_time(math.pi / 4.0)
+        expected_north = crossing_time(math.pi / 4.0)
 
         expected_axis = min(expected_east, expected_north)
-
         expected_optimal = math.log(df / d0) / strain
 
         result = compute_fsle(
             lon=lon,
             lat=lat,
-            times=times,
+            times_s=times_s,
             u=u,
             v=v,
-            mask=wet_mask,
-            D0=d0,
-            DF=df,
+            wet_mask=wet_mask,
+            d0_m=d0,
+            df_m=df,
             direction=1,
-            max_step=5.0,
+            max_step_s=5.0,
         )
 
-        self.assertIsNotNone(result)
-
-        tau = result["tau"]
-        fsle = result["fsle"]
-
-        center_tau = float(tau[1, 1])
-        center_fsle = float(fsle[1, 1])
+        center_tau = result["tau_s"][1, 1]
+        center_fsle = result["fsle"][1, 1]
 
         self.assertTrue(math.isfinite(center_tau))
         self.assertTrue(math.isfinite(center_fsle))
@@ -120,6 +99,9 @@ class TestFSLEObliqueStrain(unittest.TestCase):
             expected_fsle,
             delta=2.0e-7,
         )
+
+        self.assertEqual(result["valid_pairs"][1, 1], 2)
+        self.assertEqual(result["crossed_pairs"][1, 1], 2)
 
         self.assertGreater(
             expected_axis,
