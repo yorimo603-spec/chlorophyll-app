@@ -7,7 +7,7 @@ from backend.fsle_core_v2 import _velocity_at
 
 class TestFSLETemporalResolution(unittest.TestCase):
 
-    PERIOD = 24.0 * 3600.0
+    PERIOD = 37.0 * 3600.0
 
     def calculate_max_error(self, interval_hours):
         interval_s = interval_hours * 3600.0
@@ -66,13 +66,8 @@ class TestFSLETemporalResolution(unittest.TestCase):
                     2.0 * np.pi * t / self.PERIOD
                 )
 
-                errors.append(
-                    abs(result[0] - exact_u)
-                )
-
-                errors.append(
-                    abs(result[1] - exact_v)
-                )
+                errors.append(abs(result[0] - exact_u))
+                errors.append(abs(result[1] - exact_v))
 
         return max(errors)
 
@@ -85,7 +80,7 @@ class TestFSLETemporalResolution(unittest.TestCase):
         self.assertGreater(error_24h, error_12h)
         self.assertGreater(error_12h, error_6h)
 
-        self.assertLess(error_6h, 0.22)
+        self.assertLess(error_6h, 0.14)
 
 
 if __name__ == "__main__":
